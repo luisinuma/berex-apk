@@ -1,0 +1,285 @@
+package com.berex.tube;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URLDecoder;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public class MainActivity extends Activity {
+    private static final int PICK_FILES = 1, ASK_MIC = 2, ASK_STORAGE = 3;
+
+    private WebView web;
+    private LocalServer server;
+    private String base;
+    private boolean loaded;
+    private String sharedUrl;
+    private ValueCallback<Uri[]> fileCallback;
+    private PermissionRequest micRequest;
+    private View fullView;
+    private WebChromeClient.CustomViewCallback fullCallback;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF07090D);
+        setContentView(web);
+
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(false);
+        web.addJavascriptInterface(new Bridge(), "Android");
+        web.setWebViewClient(new Pages());
+        web.setWebChromeClient(new Chrome());
+
+        String token = UUID.randomUUID().toString();
+        server = new LocalServer(new PhoneEngine(this), path -> getAssets().open("web/" + path),
+                new File(getCacheDir(), "downloads"), token);
+        try {
+            base = "http://127.0.0.1:" + server.start(3717);
+        } catch (IOException e) {
+            Toast.makeText(this, "No se pudo iniciar la aplicación.", Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        CookieManager.getInstance().setCookie(base, "bk=" + token + "; Path=/; SameSite=Strict");
+        readShare(getIntent());
+        web.loadUrl(base + "/");
+
+        Intent keep = new Intent(this, KeepAliveService.class);
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(keep); else startService(keep);
+        if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_STORAGE);
+        }
+    }
+
+    @Override protected void onDestroy() {
+        stopService(new Intent(this, KeepAliveService.class));
+        if (server != null) server.stop();
+        web.destroy();
+        super.onDestroy();
+    }
+
+    /* ---------- "Compartir" desde YouTube, TikTok, etc. ---------- */
+    private void readShare(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        Matcher m = Pattern.compile("https?://\\S+").matcher(String.valueOf(intent.getStringExtra(Intent.EXTRA_TEXT)));
+        if (m.find()) sharedUrl = m.group();
+    }
+
+    private void sendShare() {
+        if (!loaded || sharedUrl == null) return;
+        web.evaluateJavascript("window.berexShare && berexShare(" + JSONObject.quote(sharedUrl) + ")", null);
+        sharedUrl = null;
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        readShare(intent);
+        sendShare();
+    }
+
+    /* ---------- botón atrás: vuelve dentro de la app y no corta la música ---------- */
+    @Override public void onBackPressed() {
+        if (fullView != null) {
+            web.evaluateJavascript("window.berexBack && berexBack()", null);
+            leaveFullScreen();
+            return;
+        }
+        web.evaluateJavascript("!!(window.berexBack && berexBack())", handled -> {
+            if (!"true".equals(handled)) moveTaskToBack(true);
+        });
+    }
+
+    private void leaveFullScreen() {
+        if (fullView == null) return;
+        ((ViewGroup) fullView.getParent()).removeView(fullView);
+        fullView = null;
+        web.setVisibility(View.VISIBLE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        fullCallback.onCustomViewHidden();
+    }
+
+    private class Pages extends WebViewClient {
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            Uri url = request.getUrl();
+            if ("127.0.0.1".equals(url.getHost())) return false;
+            try { startActivity(new Intent(Intent.ACTION_VIEW, url)); } catch (ActivityNotFoundException ignored) { }
+            return true;
+        }
+
+        @Override public void onPageFinished(WebView view, String url) {
+            loaded = true;
+            sendShare();
+        }
+    }
+
+    private class Chrome extends WebChromeClient {
+        @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            if (fileCallback != null) fileCallback.onReceiveValue(null);
+            fileCallback = callback;
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*"})
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            try {
+                startActivityForResult(pick, PICK_FILES);
+            } catch (ActivityNotFoundException e) {
+                fileCallback = null;
+                return false;
+            }
+            return true;
+        }
+
+        @Override public void onPermissionRequest(PermissionRequest request) {
+            for (String resource : request.getResources()) {
+                if (!PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) continue;
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    request.grant(new String[]{resource});
+                } else {
+                    micRequest = request;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, ASK_MIC);
+                }
+                return;
+            }
+            request.deny();
+        }
+
+        @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+            if (fullView != null) { callback.onCustomViewHidden(); return; }
+            fullView = view;
+            fullCallback = callback;
+            view.setBackgroundColor(0xFF07090D);
+            addContentView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            web.setVisibility(View.INVISIBLE);
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
+
+        @Override public void onHideCustomView() { leaveFullScreen(); }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request != PICK_FILES || fileCallback == null) return;
+        Uri[] files = null;
+        if (result == RESULT_OK && data != null) {
+            ClipData many = data.getClipData();
+            if (many != null) {
+                files = new Uri[many.getItemCount()];
+                for (int i = 0; i < files.length; i++) files[i] = many.getItemAt(i).getUri();
+            } else if (data.getData() != null) {
+                files = new Uri[]{data.getData()};
+            }
+        }
+        fileCallback.onReceiveValue(files);
+        fileCallback = null;
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        if (request != ASK_MIC || micRequest == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            micRequest.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        } else {
+            micRequest.deny();
+        }
+        micRequest = null;
+    }
+
+    /* ---------- guardar en Descargas del celular ---------- */
+    private class Bridge {
+        @JavascriptInterface public String clipboard() {
+            ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            ClipData clip = manager.getPrimaryClip();
+            return clip == null || clip.getItemCount() == 0 ? "" : String.valueOf(clip.getItemAt(0).coerceToText(MainActivity.this));
+        }
+
+        @JavascriptInterface public void save(String path) {
+            new Thread(() -> copyToDownloads(path)).start(); // sin congelar la pantalla
+        }
+
+        private void copyToDownloads(String path) {
+            try {
+                File file = server.fileFor(URLDecoder.decode(path.split("\\?")[0].replace("+", "%2B"), "UTF-8"));
+                if (file == null) { say("El archivo ya no está. Descárgalo otra vez."); return; }
+                try (InputStream in = new FileInputStream(file)) { store(file.getName(), in); }
+            } catch (Exception e) {
+                say("No se pudo guardar el archivo.");
+            }
+        }
+
+        @JavascriptInterface public void saveBlob(String name, String base64) {
+            try {
+                store(name.replaceAll("[^\\w. -]", "_"), new ByteArrayInputStream(Base64.decode(base64, Base64.DEFAULT)));
+            } catch (Exception e) {
+                say("No se pudo guardar el archivo.");
+            }
+        }
+
+        private void store(String name, InputStream in) throws IOException {
+            OutputStream out;
+            Uri item = null;
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/BerexTube");
+                item = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (item == null) throw new IOException("sin destino");
+                out = getContentResolver().openOutputStream(item);
+            } else {
+                File folder = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "BerexTube");
+                folder.mkdirs();
+                out = new FileOutputStream(new File(folder, name));
+            }
+            try (OutputStream o = out) {
+                byte[] buffer = new byte[64 * 1024];
+                for (int n; (n = in.read(buffer)) > 0; ) o.write(buffer, 0, n);
+            }
+            say("Guardado en Descargas/BerexTube");
+        }
+
+        private void say(String text) {
+            runOnUiThread(() -> Toast.makeText(MainActivity.this, text, Toast.LENGTH_LONG).show());
+        }
+    }
+}

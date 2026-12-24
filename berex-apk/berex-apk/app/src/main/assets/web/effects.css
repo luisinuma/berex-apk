@@ -1,0 +1,55 @@
+/* 01 · Logo líquido (pantalla de inicio) */
+.splash { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; background: #000; color: #fff; transition: opacity .2s; pointer-events: none; animation: fxSplashOut .2s 2s forwards; }
+.splash.out { opacity: 0; }
+.splash svg { width: 130px; height: 130px; }
+.splash strong { font-size: 2.6rem; font-variant-numeric: tabular-nums; }
+.splash span { opacity: .8; }
+.splash .wave { animation: fxWave 1.1s linear infinite; }
+.splash .tick { opacity: 0; }
+.splash.ready .tick { opacity: 1; }
+@keyframes fxWave { to { transform: translateX(-100px); } }
+@keyframes fxSplashOut { to { opacity: 0; visibility: hidden; } }
+
+/* 05 · Esqueleto (mientras analiza) */
+.sk { border-radius: 10px; background: linear-gradient(100deg, var(--line) 30%, var(--card) 50%, var(--line) 70%) 0 0 / 220% 100%;
+  animation: fxShimmer 1.2s linear infinite; }
+.sk-media { aspect-ratio: 16 / 9; }
+.sk-line { height: 14px; margin-top: 12px; }
+.sk-line.short { width: 55%; }
+@keyframes fxShimmer { to { background-position: -220% 0; } }
+
+/* Zona animada de cada descarga */
+.job-head { display: flex; align-items: center; gap: 12px; }
+.job-head > div:last-child { flex: 1; min-width: 0; }
+.fx { position: relative; width: 84px; height: 84px; flex: none; }
+.fx svg { width: 100%; height: 100%; overflow: visible; }
+.fx b { position: absolute; inset: 0; display: grid; place-items: center; font-size: .9rem; font-variant-numeric: tabular-nums; }
+
+/* 02 · Partículas (descargando) */
+.fx-particles .ring { transform-origin: 50px 50px; animation: fxSpin 9s linear infinite; }
+.fx-particles circle { fill: var(--line); transition: fill .25s; }
+.fx-particles circle.on { fill: var(--teal); }
+@keyframes fxSpin { to { transform: rotate(360deg); } }
+
+/* 03 · Cubo que se arma (recorte y conversión) */
+.fx-cube .block3d { animation: fxAssemble 2.4s ease-in-out infinite both; }
+@keyframes fxAssemble { 0% { opacity: 0; transform: translateY(-26px); } 30%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+
+/* 04 · Gotas que se unen (uniendo audio y video) */
+.fx-goo circle { animation: fxMerge 2s ease-in-out infinite; }
+@keyframes fxMerge { 0%, 100% { transform: translate(var(--x), var(--y)); } 55% { transform: none; } }
+
+/* Final */
+.fx-check path, .fx-error path { stroke-dasharray: 90; animation: fxDraw .6s ease-out both; }
+@keyframes fxDraw { from { stroke-dashoffset: 90; } to { stroke-dashoffset: 0; } }
+
+/* 06 · Pasos con texto */
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 10px; }
+.steps i { height: 6px; border-radius: 9px; background: var(--line); overflow: hidden; }
+.steps i::after { content: ""; display: block; height: 100%; width: var(--f, 0%); background: var(--yellow); transition: width .3s; }
+.item.done .steps i::after { background: var(--green); }
+.item.error .steps i::after { background: var(--red); }
+.step-text { margin: 4px 0 0; font-size: .75rem; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }

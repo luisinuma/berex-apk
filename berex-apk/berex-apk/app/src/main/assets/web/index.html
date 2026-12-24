@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07090d">
+  <title>BEREX TUBE · SnapFlow Pro</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="effects.css">
+</head>
+<body>
+  <div id="splash" class="splash" role="status">
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <defs><clipPath id="sq"><rect x="4" y="4" width="92" height="92" rx="28"/></clipPath></defs>
+      <g clip-path="url(#sq)">
+        <g class="level" transform="translate(0 100)"><path class="wave" fill="#27c4c9" d="M0 0q25-9 50 0t50 0t50 0t50 0V130H0z"/></g>
+      </g>
+      <rect x="4" y="4" width="92" height="92" rx="28" fill="none" stroke="#e9b64a" stroke-width="2.5"/>
+      <path class="tick" d="M30 52l14 14l27-30" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <strong>0 %</strong><span>Preparando BEREX TUBE</span>
+  </div>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <filter id="goo"><feGaussianBlur in="SourceGraphic" stdDeviation="5"/><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9"/></filter>
+  </svg>
+
+  <header class="topbar">
+    <button id="menuBtn" class="icon-btn" aria-label="Abrir menú" aria-expanded="false" data-icon="menu"></button>
+    <img class="logo" src="icon-192.png" alt="" width="34" height="34">
+    <h1><span>BEREX <b>TUBE</b><small>SnapFlow Pro</small></span></h1>
+    <span id="status" class="pill">Conectando…</span>
+    <button id="themeQuick" class="icon-btn" type="button" aria-label="Cambiar tema claro u oscuro" data-icon="theme"></button>
+  </header>
+
+  <div id="scrim" class="scrim" hidden></div>
+  <nav id="drawer" class="drawer" aria-label="Menú principal" inert>
+    <div class="drawer-head"><strong>BEREX TUBE</strong><span>Tu centro de descargas</span></div>
+    <button data-go="home" data-icon="home"><span>Inicio</span></button>
+    <button data-go="videos" data-icon="video"><span>YouTube sin anuncios</span></button>
+    <button data-go="dj" data-icon="headphones"><span>Auto DJ</span></button>
+    <button data-go="batch" data-icon="layers"><span>Descarga por lotes</span></button>
+    <button data-go="more" data-icon="help"><span>Cómo empezar</span></button>
+    <button data-go="downloads" data-icon="download"><span>Descargas</span></button>
+    <button data-go="vault" data-icon="lock"><span>Bóveda / Historial</span></button>
+    <button id="phoneBtn" data-icon="phone"><span>Abrir en mi celular</span></button>
+    <button id="timerBtn" data-icon="timer"><span>Temporizador</span></button>
+    <button id="themeBtn" data-icon="theme"><span>Cambiar tema</span></button>
+    <p class="note">Descarga solo contenido propio, libre o con permiso de su autor, respetando las condiciones de cada plataforma.</p>
+  </nav>
+
+  <main>
+    <!-- INICIO -->
+    <section id="view-home" class="view">
+      <img class="hero" src="banner.jpg" alt="BEREX TUBE SnapFlow Pro, plataforma de video y streaming" width="1280" height="720">
+      <div class="card">
+        <label for="url">Pega un enlace</label>
+        <div class="row">
+          <input id="url" type="url" placeholder="https://…" autocomplete="off">
+          <button id="pasteBtn" class="btn accent" type="button" data-icon="paste"><span>Pegar</span></button>
+        </div>
+        <button id="infoBtn" class="btn primary block">Analizar enlace</button>
+        <button id="watchBtn" class="btn ghost block" type="button" hidden data-icon="play"><span>Ver sin anuncios</span></button>
+        <div id="platforms" class="sites">
+          <button type="button" data-p="youtube"><i data-icon="play"></i>YouTube</button>
+          <button type="button" data-p="tiktok"><i data-icon="music"></i>TikTok</button>
+          <button type="button" data-p="instagram"><i data-icon="camera"></i>Instagram</button>
+          <button type="button" data-p="facebook"><i data-icon="users"></i>Facebook</button>
+          <button type="button" data-go="more"><i data-icon="more"></i>Más</button>
+        </div>
+      </div>
+
+      <div id="skeleton" class="card" hidden role="status" aria-label="Analizando enlace">
+        <div class="sk sk-media"></div><div class="sk sk-line"></div><div class="sk sk-line short"></div>
+      </div>
+
+      <div id="preview" class="card" hidden>
+        <div id="media" class="media"></div>
+        <h2 id="title"></h2>
+        <p id="meta" class="muted"></p>
+        <div id="quick" class="formats">
+          <button type="button" data-type="mp3" data-q="320" data-icon="music"><span>MP3 320k</span></button>
+          <button type="button" data-type="mp4" data-q="720" data-icon="film"><span>MP4 720p</span></button>
+          <button type="button" data-type="mp4" data-q="1080" data-icon="film"><span>1080p</span></button>
+          <button type="button" data-type="mp4" data-q="2160" data-icon="film"><span>4K</span></button>
+        </div>
+        <div class="row">
+          <button id="moreBtn" class="btn ghost" type="button">Más formatos</button>
+          <button id="playBtn" class="btn ghost" type="button" hidden data-icon="play"><span>Vista previa</span></button>
+          <button id="qrBtn" class="btn ghost" type="button" data-icon="qr"><span>QR</span></button>
+        </div>
+      </div>
+
+      <details id="options" class="card">
+        <summary data-icon="sliders">Opciones avanzadas: formato, recorte y subtítulos</summary>
+        <fieldset class="segmented">
+          <legend>Formato</legend>
+          <label><input type="radio" name="type" value="mp4" checked><span>MP4 video</span></label>
+          <label><input type="radio" name="type" value="mp3"><span>MP3 audio</span></label>
+          <label><input type="radio" name="type" value="srt"><span>SRT subtítulos</span></label>
+        </fieldset>
+        <label for="quality" id="qualityLabel">Calidad</label>
+        <select id="quality"></select>
+        <label id="nowmRow" class="check" hidden><input id="nowm" type="checkbox" checked> TikTok sin marca de agua (si está disponible)</label>
+        <details>
+          <summary data-icon="scissors">Recortar fragmento</summary>
+          <div class="row">
+            <label>Inicio<input id="start" inputmode="numeric" placeholder="00:00"></label>
+            <label>Fin<input id="end" inputmode="numeric" placeholder="final"></label>
+          </div>
+        </details>
+        <button id="downloadBtn" class="btn accent block" data-icon="download"><span>Descargar</span></button>
+      </details>
+    </section>
+
+    <!-- VIDEOS -->
+    <section id="view-videos" class="view" hidden>
+      <form id="searchForm" class="searchbar" autocomplete="off">
+        <input id="query" type="search" maxlength="100" placeholder="Buscar en YouTube…" aria-label="Buscar en YouTube" enterkeyhint="search">
+        <button id="searchBtn" class="btn accent" type="submit" aria-label="Buscar" data-icon="search"></button>
+      </form>
+      <ul id="suggestions" class="suggestions" hidden></ul>
+      <div id="topics" class="chips">
+        <button id="favBtn" type="button" data-icon="star"><span>Favoritos</span></button>
+        <button type="button">Música</button><button type="button">Noticias</button>
+        <button type="button">Fútbol</button><button type="button">Películas</button>
+        <button type="button">Para niños</button><button type="button">Tutoriales</button>
+      </div>
+      <div id="tabs" class="tabs" hidden>
+        <button type="button" data-tab="videos" class="active">Todos</button>
+        <button type="button" data-tab="lists">Listas</button>
+        <button type="button" data-icon="external" data-ext="https://www.google.com/search?tbm=vid&q=">Google</button>
+        <button type="button" data-icon="external" data-ext="https://www.tiktok.com/search?q=">TikTok</button>
+        <button type="button" data-icon="external" data-ext="https://www.facebook.com/search/videos?q=">Facebook</button>
+        <button type="button" data-icon="external" data-ext="https://www.instagram.com/explore/search/keyword/?q=">Instagram</button>
+      </div>
+      <button id="backBtn" type="button" class="btn ghost" hidden data-icon="back"><span>Volver</span></button>
+      <h2 id="feedTitle" hidden></h2>
+      <button id="channel" type="button" class="channel" hidden></button>
+      <ul id="results" class="list"></ul>
+      <p id="searching" class="empty" hidden>Buscando…</p>
+      <button id="loadMore" type="button" class="btn ghost block" hidden>Cargar más</button>
+    </section>
+
+    <!-- MÁS: cómo empezar -->
+    <section id="view-more" class="view" hidden>
+      <h2>Cómo empezar</h2>
+      <details class="card guide"><summary><b class="g-youtube" data-icon="play"></b>YouTube<span>Cómo empezar</span></summary>
+        <ol><li>Toca <b>Videos</b> y escribe el nombre del artista o del video.</li><li>Toca la imagen para verlo sin anuncios.</li><li>Toca <b>Descargar</b> y elige MP3 o MP4.</li></ol>
+        <button type="button" class="btn ghost" data-go="videos">Ir a Videos</button></details>
+      <details class="card guide"><summary><b class="g-whatsapp" data-icon="phone"></b>WhatsApp Status<span>Cómo empezar</span></summary>
+        <p class="muted">Una app web no puede leer los estados de tu celular. Hazlo así, en Android:</p>
+        <ol><li>Mira el estado completo en WhatsApp.</li><li>Abre tu administrador de archivos y activa "Mostrar archivos ocultos".</li><li>Entra a Android › media › com.whatsapp › WhatsApp › Media › .Statuses.</li><li>Copia el archivo a tu galería. Pide permiso a su autor antes de compartirlo.</li></ol></details>
+      <details class="card guide"><summary><b class="g-tiktok" data-icon="music"></b>TikTok<span>Cómo empezar</span></summary>
+        <ol><li>En TikTok toca <b>Compartir › Copiar enlace</b>.</li><li>En Inicio toca <b>Pegar</b>.</li><li>Descarga. La opción sin marca de agua está en "Opciones avanzadas".</li></ol>
+        <a class="btn ghost" href="https://www.tiktok.com/" target="_blank" rel="noopener">Abrir TikTok</a></details>
+      <details class="card guide"><summary><b class="g-instagram" data-icon="camera"></b>Instagram<span>Cómo empezar</span></summary>
+        <ol><li>En la publicación o reel toca <b>Compartir › Copiar enlace</b>.</li><li>En Inicio toca <b>Pegar</b> y descarga.</li><li>Solo funciona con contenido público.</li></ol>
+        <a class="btn ghost" href="https://www.instagram.com/" target="_blank" rel="noopener">Abrir Instagram</a></details>
+      <details class="card guide"><summary><b class="g-facebook" data-icon="users"></b>Facebook<span>Cómo empezar</span></summary>
+        <ol><li>En el video toca <b>Compartir › Copiar enlace</b>.</li><li>En Inicio toca <b>Pegar</b> y descarga.</li><li>Solo funciona con videos públicos.</li></ol>
+        <a class="btn ghost" href="https://www.facebook.com/" target="_blank" rel="noopener">Abrir Facebook</a></details>
+      <details class="card guide"><summary><b class="g-pinterest" data-icon="link"></b>Pinterest<span>Cómo empezar</span></summary>
+        <ol><li>Abre el pin del video y copia su enlace.</li><li>En Inicio toca <b>Pegar</b> y descarga.</li></ol>
+        <a class="btn ghost" href="https://www.pinterest.com/" target="_blank" rel="noopener">Abrir Pinterest</a></details>
+    </section>
+
+    <!-- AUTO DJ -->
+    <section id="view-dj" class="view" hidden>
+      <div class="tabs">
+        <button id="tabAuto" type="button" class="active" data-icon="repeat"><span>Auto DJ</span></button>
+        <button id="tabManual" type="button" data-icon="sliders"><span>Mi mix (manual)</span></button>
+      </div>
+      <div id="djAuto">
+      <div class="card dj">
+        <div id="djStage" class="stage"><div class="disc" aria-hidden="true"></div></div>
+        <h2 id="djTitle">Auto DJ</h2>
+        <p id="djTime" class="muted"></p>
+        <input id="djSeek" type="range" min="0" max="1000" value="0" aria-label="Avance de la canción">
+        <div class="controls">
+          <button id="djShuffle" type="button" class="btn ghost" aria-label="Aleatorio" data-icon="shuffle"></button>
+          <button id="djPrev" type="button" class="btn ghost" aria-label="Anterior" data-icon="prev"></button>
+          <button id="djPlay" type="button" class="btn primary" aria-label="Reproducir o pausar" data-icon="play"></button>
+          <button id="djNext" type="button" class="btn ghost" aria-label="Siguiente" data-icon="next"></button>
+          <button id="djRepeat" type="button" class="btn ghost" aria-label="Repetir" data-icon="repeat"></button>
+        </div>
+        <label class="check"><input id="djAnnounce" type="checkbox"> Anunciar cada canción</label>
+        <label>Mezcla entre canciones: <output id="djMixText"></output>
+          <input id="djMix" type="range" min="0" max="12" step="1">
+        </label>
+      </div>
+      <label class="btn accent block filebtn" data-icon="plus"><span>Añadir MP3 o MP4</span>
+        <input id="djFiles" type="file" accept="audio/*,video/*,.mp3,.m4a,.mp4" multiple hidden>
+      </label>
+      <ul id="djList" class="list"></ul>
+      <p id="djEmpty" class="empty">Añade canciones o videos de tu equipo.</p>
+      </div>
+      <div id="djManual" hidden>
+        <div class="mixer">
+          <div class="waves"><canvas id="waveA" width="900" height="34"></canvas><canvas id="waveB" width="900" height="34"></canvas></div>
+          <section id="deckABox" class="deck a" aria-label="Plato A"></section>
+          <section id="deckBBox" class="deck b" aria-label="Plato B"></section>
+          <div class="center">
+            <div class="tools">
+              <button id="recBtn" type="button" class="round rec" data-icon="record"><span>Grabar</span></button>
+              <button id="eqBtn" type="button" class="round" aria-pressed="false" data-icon="sliders"><span>EQ</span></button>
+              <button id="fxBtn" type="button" class="round" aria-pressed="false" data-icon="bolt"><span>FX y voz</span></button>
+              <button id="dlMix" type="button" class="round" data-icon="download"><span>Mi mix</span></button>
+              <button id="fullBtn" type="button" class="round" data-icon="expand"><span>Pantalla</span></button>
+            </div>
+            <div class="vu" aria-hidden="true"><span><i id="vuA"></i></span><span><i id="vuB"></i></span></div>
+            <b id="recTime"></b>
+          </div>
+          <label class="cross">A<input id="xfader" type="range" min="0" max="100" value="50" aria-label="Mezclador entre plato A y B">B</label>
+          <div class="fxbox">
+            <div class="talk">
+              <button id="talkBtn" type="button" aria-pressed="false" data-icon="mic"><span>Hablar</span></button>
+              <label class="check"><input id="talkSpeakers" type="checkbox" checked> Oírme por los parlantes</label>
+            </div>
+            <div id="fxPads" class="fxgrid"></div>
+            <div id="myPads" class="fxgrid"></div>
+            <div class="fxadd">
+              <button id="recPad" type="button" data-icon="mic"><span>Grabar saludo</span></button>
+              <label class="padfile" data-icon="plus"><span>Mi sonido</span><input id="padFile" type="file" accept="audio/*" hidden></label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOTES -->
+    <section id="view-batch" class="view" hidden>
+      <div class="card">
+        <label for="batch">Un enlace por línea (máx. 20)</label>
+        <textarea id="batch" rows="8" placeholder="https://youtu.be/…&#10;https://www.tiktok.com/…"></textarea>
+        <p id="batchCount" class="muted">0 enlaces válidos</p>
+        <p class="muted">Se usa el formato y la calidad de "Opciones avanzadas" en Inicio (sin recorte).</p>
+        <button id="batchBtn" class="btn accent block">Añadir a la cola</button>
+      </div>
+    </section>
+
+    <!-- DESCARGAS -->
+    <section id="view-downloads" class="view" hidden>
+      <div class="row between"><h2>Descargas</h2><button id="clearDone" class="btn ghost">Limpiar terminadas</button></div>
+      <ul id="queue" class="list"></ul>
+      <p id="queueEmpty" class="empty">Aún no hay descargas. Pega un enlace en Inicio.</p>
+    </section>
+
+    <!-- BÓVEDA -->
+    <section id="view-vault" class="view" hidden>
+      <h2>Bóveda / Historial</h2>
+      <div class="row">
+        <input id="search" type="search" placeholder="Buscar por título…">
+        <select id="filter" aria-label="Filtrar formato">
+          <option value="">Todos</option><option value="mp4">MP4</option><option value="mp3">MP3</option><option value="srt">SRT</option>
+        </select>
+      </div>
+      <ul id="history" class="list"></ul>
+      <p id="historyEmpty" class="empty">No hay elementos que mostrar.</p>
+      <button id="clearHistory" class="btn danger block">Borrar historial</button>
+    </section>
+  </main>
+
+  <nav class="bottombar">
+    <button data-go="home" class="active" data-icon="home"><span>Inicio</span></button>
+    <button data-go="videos" data-icon="video"><span>Videos</span></button>
+    <button data-go="dj" data-icon="headphones"><span>Auto DJ</span></button>
+    <button data-go="batch" data-icon="layers"><span>Lotes</span></button>
+    <button data-go="downloads" data-icon="download"><span>Descargas</span><i id="badge" hidden>0</i></button>
+    <button data-go="vault" data-icon="lock"><span>Bóveda</span></button>
+  </nav>
+
+  <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle">
+    <h2 id="sheetTitle"></h2>
+    <p class="muted">Música</p><div id="sheetAudio" class="formats"></div>
+    <p class="muted">Video</p><div id="sheetVideo" class="formats"></div>
+    <form method="dialog"><button class="btn ghost block">Cancelar</button></form>
+  </dialog>
+
+  <dialog id="qrModal">
+    <h2>Abrir en el celular</h2>
+    <div id="qrBox"></div>
+    <p id="qrText" class="muted"></p>
+    <form method="dialog"><button class="btn primary block">Cerrar</button></form>
+  </dialog>
+
+  <dialog id="playerModal">
+    <h2 id="playerTitle"></h2>
+    <img id="cover" alt="" referrerpolicy="no-referrer" hidden>
+    <video id="player" controls playsinline hidden></video>
+    <audio id="audio" controls hidden></audio>
+    <p id="playerNote" class="muted"></p>
+    <div class="controls">
+      <button id="prevBtn" type="button" class="btn ghost" aria-label="Anterior" data-icon="prev"></button>
+      <button id="modeBtn" type="button" class="btn ghost" data-icon="music"><span>Modo música</span></button>
+      <button id="pipBtn" type="button" class="btn ghost" data-icon="pip"><span>Flotante</span></button>
+      <button id="miniBtn" type="button" class="btn ghost" data-icon="minus"><span>Minimizar</span></button>
+      <button id="nextBtn" type="button" class="btn ghost" aria-label="Siguiente" data-icon="next"></button>
+    </div>
+    <button id="playerDownload" type="button" class="btn accent block" hidden data-icon="download"><span>Descargar</span></button>
+    <button id="playerClose" type="button" class="btn primary block">Cerrar</button>
+  </dialog>
+
+  <dialog id="timerModal">
+    <h2>Apagar la música en</h2>
+    <div class="formats">
+      <button type="button" data-min="15">15 min</button><button type="button" data-min="30">30 min</button>
+      <button type="button" data-min="60">1 hora</button><button type="button" data-min="0">Sin temporizador</button>
+    </div>
+    <form method="dialog"><button class="btn ghost block">Cerrar</button></form>
+  </dialog>
+
+  <dialog id="picker">
+    <h2 id="pickTitle"></h2>
+    <label class="btn accent block filebtn" data-icon="plus"><span>Elegir MP3 o MP4 de mi equipo</span>
+      <input id="pickFile" type="file" accept="audio/*,video/*,.mp3,.m4a,.mp4" hidden></label>
+    <ul id="pickList" class="list"></ul>
+    <form method="dialog"><button class="btn ghost block">Cancelar</button></form>
+  </dialog>
+
+  <dialog id="mixModal" aria-labelledby="mixTitle">
+    <h2 id="mixTitle">Tu mix está listo</h2>
+    <div id="recResult"></div>
+    <form method="dialog"><button class="btn ghost block">Cerrar</button></form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" async></script>
+  <script src="ui.js" defer></script>
+  <script src="effects.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="dj.js" defer></script>
+  <script src="mixer.js" defer></script>
+  <script src="fx.js" defer></script>
+  <script src="android.js" defer></script>
+</body>
+</html>

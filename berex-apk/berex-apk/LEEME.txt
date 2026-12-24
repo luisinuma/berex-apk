@@ -1,0 +1,16 @@
+BEREX TUBE - APK para Android (uso personal)
+
+COMO OBTENER LA APK (desde la computadora, una sola vez)
+1. Entra a https://github.com y crea una cuenta gratis.
+2. Arriba a la derecha: "+" > "New repository". Nombre: berex-apk. Marca "Private". Crear.
+3. En la pantalla que aparece, haz clic en "uploading an existing file".
+4. Descomprime este ZIP, abre la carpeta berex-apk, selecciona TODO lo de dentro
+   (incluida la carpeta .github) y arrastralo a la pagina. Luego "Commit changes".
+5. Abre la pestana "Actions" y espera a que "Crear APK" quede en verde.
+
+COMO INSTALARLA (en el celular)
+1. Entra a github.com con tu cuenta, abre berex-apk > "Releases".
+2. Toca BerexTube.apk para descargarlo.
+3. Abrelo y permite "Instalar apps desconocidas".
+
+Si "Crear APK" sale en rojo, toma una foto del error y enviala en el chat.
