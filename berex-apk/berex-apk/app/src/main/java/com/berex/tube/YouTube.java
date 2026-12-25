@@ -19,6 +19,9 @@ import java.util.regex.Pattern;
 public class YouTube {
     public interface Http { String post(String url, String body, Map<String, String> headers) throws Exception; }
 
+    /** Devuelve el código HTTP que da la dirección del video. */
+    public interface Check { int status(JSONObject source) throws Exception; }
+
     public static final class Page {
         public final JSONArray items = new JSONArray();
         public String next;
@@ -31,10 +34,14 @@ public class YouTube {
     private static final String VR_AGENT = "com.google.android.apps.youtube.vr.oculus/" + VR_VERSION
             + " (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 
-    private final Http http;
-    private volatile String visitor;
+    private static final String WEB_API = "https://www.youtube.com/youtubei/v1/";
+    private static final String PHONE_API = "https://youtubei.googleapis.com/youtubei/v1/";
+    private static final String VISION_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
-    public YouTube(Http http) { this.http = http != null ? http : YouTube::send; }
+    private final Http http;
+    private volatile String visitor, visionVisitor;
+
+    public YouTube(Http http) { this.http = http != null ? http : YouTube::post; }
 
     public Page search(String query, String filter, String token) throws Exception {
         JSONObject body = new JSONObject();
@@ -52,43 +59,85 @@ public class YouTube {
 
     public JSONObject channel(String query) throws Exception { return search(query, "EgIQAg==", null).channel; }
 
-    /** Dirección directa del video (MP4 360p con audio). Si no la consigue, explica por qué. */
-    public JSONObject stream(String id) throws Exception {
-        String reason = "";
+    /** Dirección directa del video (MP4 con audio). Si no la consigue, explica por qué. */
+    public JSONObject stream(String id, Check check) throws Exception {
+        StringBuilder why = new StringBuilder();
+        try { // el mismo pedido que hoy usan NewPipe y yt-dlp: no exige verificación
+            return works(vision(id), check).put("client", "V");
+        } catch (Exception e) {
+            why.append("V: ").append(e.getMessage());
+        }
         try {
             JSONObject vr = new JSONObject().put("clientName", "ANDROID_VR").put("clientVersion", VR_VERSION)
                     .put("deviceMake", "Oculus").put("deviceModel", "Quest 3").put("androidSdkVersion", 32)
                     .put("osName", "Android").put("osVersion", "12L").put("hl", "es");
-            return player(id, vr, VR_AGENT, "28", VR_VERSION);
+            return works(player(WEB_API, id, vr, VR_AGENT, "28", VR_VERSION), check).put("client", "A");
         } catch (Exception e) {
-            reason = "A: " + e.getMessage();
+            why.append("; A: ").append(e.getMessage());
         }
         try {
             JSONObject phone = new JSONObject().put("clientName", "ANDROID").put("clientVersion", PHONE_VERSION)
                     .put("androidSdkVersion", 30).put("osName", "Android").put("osVersion", "11").put("hl", "es");
-            return player(id, phone, "com.google.android.youtube/" + PHONE_VERSION + " (Linux; U; Android 11) gzip", "3", PHONE_VERSION);
+            return works(player(WEB_API, id, phone, "com.google.android.youtube/" + PHONE_VERSION + " (Linux; U; Android 11) gzip",
+                    "3", PHONE_VERSION), check).put("client", "B");
         } catch (Exception e) {
-            throw new Exception(reason + " · B: " + e.getMessage());
+            why.append("; B: ").append(e.getMessage());
+        }
+        throw new Exception(why.toString());
+    }
+
+    private static JSONObject works(JSONObject source, Check check) throws Exception {
+        int status = check.status(source);
+        if (status != 200 && status != 206) throw new Exception("video rechazado " + status);
+        return source;
+    }
+
+    private static JSONObject visionClient() throws Exception {
+        return new JSONObject().put("clientName", "VISIONOS").put("clientVersion", "1.02")
+                .put("deviceMake", "Apple").put("deviceModel", "RealityDevice17,1")
+                .put("osName", "visionOS").put("osVersion", "26.5.23O471").put("hl", "es");
+    }
+
+    /** visionOS necesita un identificador de visitante propio; se pide una vez y se reutiliza. */
+    private JSONObject vision(String id) throws Exception {
+        for (int attempt = 0; ; attempt++) {
+            if (visionVisitor == null) {
+                JSONObject body = new JSONObject().put("context", new JSONObject().put("client", visionClient()));
+                JSONObject context = send("visitor_id", PHONE_API, body, VISION_AGENT, "101", "1.02", null).optJSONObject("responseContext");
+                if (context != null && !context.isNull("visitorData")) visionVisitor = context.optString("visitorData");
+            }
+            try {
+                JSONObject client = visionClient();
+                if (visionVisitor != null) client.put("visitorData", visionVisitor);
+                return player(PHONE_API, id, client, VISION_AGENT, "101", "1.02");
+            } catch (Exception e) {
+                if (attempt > 0 || !"LOGIN_REQUIRED".equals(e.getMessage())) throw e;
+                visionVisitor = null; // caducó: se pide otro
+            }
         }
     }
 
-    private JSONObject player(String id, JSONObject client, String agent, String name, String version) throws Exception {
+    private JSONObject player(String api, String id, JSONObject client, String agent, String name, String version) throws Exception {
         JSONObject body = new JSONObject().put("context", new JSONObject().put("client", client))
                 .put("videoId", id).put("contentCheckOk", true).put("racyCheckOk", true);
-        JSONObject data = call("player", body, agent, name, version);
+        String own = client.isNull("visitorData") ? (api.equals(PHONE_API) ? null : visitor) : client.optString("visitorData");
+        JSONObject data = send("player", api, body, agent, name, version, own);
         JSONObject status = data.optJSONObject("playabilityStatus");
         JSONObject streaming = data.optJSONObject("streamingData");
         String state = status == null ? "sin estado" : status.optString("status");
         if (streaming == null || !"OK".equals(state)) throw new Exception(state);
         JSONArray formats = streaming.optJSONArray("formats");
+        JSONObject best = null;
         for (int i = 0; formats != null && i < formats.length(); i++) {
             JSONObject f = formats.optJSONObject(i);
-            if (f.optInt("itag") == 18 && !f.isNull("url")) {
-                return new JSONObject().put("url", f.optString("url"))
-                        .put("http_headers", new JSONObject().put("User-Agent", agent));
-            }
+            if (f.isNull("url")) continue;
+            String mime = f.optString("mimeType");
+            if (f.optInt("itag") == 18) best = f;
+            else if (best == null && mime.startsWith("video/mp4") && mime.contains("mp4a")) best = f;
         }
-        throw new Exception("sin formato 18");
+        if (best == null) throw new Exception("sin video directo");
+        return new JSONObject().put("url", best.optString("url"))
+                .put("http_headers", new JSONObject().put("User-Agent", agent));
     }
 
     private JSONObject web(String endpoint, JSONObject body) throws Exception {
@@ -99,20 +148,28 @@ public class YouTube {
     }
 
     private JSONObject call(String endpoint, JSONObject body, String agent, String name, String version) throws Exception {
-        Map<String, String> headers = new LinkedHashMap<>();
-        headers.put("Content-Type", "application/json");
-        headers.put("User-Agent", agent);
-        headers.put("Origin", "https://www.youtube.com");
-        headers.put("X-Youtube-Client-Name", name);
-        headers.put("X-Youtube-Client-Version", version);
-        if (visitor != null) headers.put("X-Goog-Visitor-Id", visitor);
-        JSONObject data = new JSONObject(http.post("https://www.youtube.com/youtubei/v1/" + endpoint + "?prettyPrint=false", body.toString(), headers));
+        JSONObject data = send(endpoint, WEB_API, body, agent, name, version, visitor);
         JSONObject context = data.optJSONObject("responseContext");
         if (context != null && !context.isNull("visitorData")) visitor = context.optString("visitorData");
         return data;
     }
 
-    private static String send(String url, String body, Map<String, String> headers) throws IOException {
+    private JSONObject send(String endpoint, String api, JSONObject body, String agent, String name, String version, String who) throws Exception {
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Content-Type", "application/json");
+        headers.put("User-Agent", agent);
+        if (api.equals(PHONE_API)) {
+            headers.put("X-Goog-Api-Format-Version", "2");
+        } else {
+            headers.put("Origin", "https://www.youtube.com");
+        }
+        headers.put("X-Youtube-Client-Name", name);
+        headers.put("X-Youtube-Client-Version", version);
+        if (who != null) headers.put("X-Goog-Visitor-Id", who);
+        return new JSONObject(http.post(api + endpoint + "?prettyPrint=false", body.toString(), headers));
+    }
+
+    private static String post(String url, String body, Map<String, String> headers) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(6000);
         c.setReadTimeout(8000);

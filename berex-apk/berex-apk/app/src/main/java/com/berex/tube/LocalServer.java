@@ -449,13 +449,13 @@ public final class LocalServer {
         String[] why = {""};
         JSONObject quick = quickStream(id, why);
         if (quick != null) {
-            how.put(id, "vía rápida, " + seconds(start));
+            how.put(id, "vía rápida " + str(quick, "client") + ", " + seconds(start));
             return quick;
         }
         String url = "https://www.youtube.com/watch?v=" + id, format = "18/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]";
         JSONObject slowResult;
         try { // sin descargar la página ni el reproductor: bastante más corto
-            slowResult = query(url, "-f", format, "--extractor-args", "youtube:player_client=android_vr,android;player_skip=webpage,configs");
+            slowResult = query(url, "-f", format, "--extractor-args", "youtube:player_client=visionos,android_vr;player_skip=webpage,configs");
         } catch (Exception e) {
             slowResult = query(url, "-f", format);
         }
@@ -470,12 +470,14 @@ public final class LocalServer {
         if (slow.contains(id)) { why[0] = "la dirección rápida falló"; return null; }
         if (fastFailures >= 4 && System.currentTimeMillis() < fastPaused) { why[0] = "vía rápida en pausa"; return null; }
         try {
-            JSONObject source = youtube.stream(id);
-            HttpURLConnection c = open(source, "bytes=0-1");
-            int status = c.getResponseCode();
-            c.disconnect();
-            if (status == 200 || status == 206) { fastFailures = 0; return source; }
-            why[0] = "video rechazado " + status;
+            JSONObject source = youtube.stream(id, candidate -> {
+                HttpURLConnection c = open(candidate, "bytes=0-1");
+                int status = c.getResponseCode();
+                c.disconnect();
+                return status;
+            });
+            fastFailures = 0;
+            return source;
         } catch (Exception e) {
             why[0] = String.valueOf(e.getMessage());
         }
