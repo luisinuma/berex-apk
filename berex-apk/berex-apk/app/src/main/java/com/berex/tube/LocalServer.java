@@ -30,6 +30,8 @@ public final class LocalServer {
     private final Map<String, String> tokens = new ConcurrentHashMap<>();
     private final Set<String> slow = ConcurrentHashMap.newKeySet();
     private volatile int fastFailures;
+    private volatile long fastPaused;
+    private final Map<String, String> how = new ConcurrentHashMap<>();
     private ServerSocket socket;
     public YouTube youtube = new YouTube(null);
 
@@ -136,6 +138,7 @@ public final class LocalServer {
                 case "/api/suggest": suggest(r, out); break;
                 case "/api/prepare": prepare(r, out); break;
                 case "/api/stream": stream(r, out); break;
+                case "/api/how": json(out, 200, new JSONObject().put("how", how.getOrDefault(r.query.getOrDefault("id", ""), ""))); break;
                 case "/api/download": download(r, out, s); break;
                 case "/api/mix": mix(r, out); break;
                 default:
@@ -417,10 +420,7 @@ public final class LocalServer {
         Stream stream = streams.compute(id, (key, old) -> {
             if (old != null && old.expires > System.currentTimeMillis()) return old;
             Stream fresh = new Stream();
-            fresh.task = new FutureTask<>(() -> {
-                JSONObject quick = quickStream(id);
-                return quick != null ? quick : query("https://www.youtube.com/watch?v=" + id, "-f", "18/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]");
-            });
+            fresh.task = new FutureTask<>(() -> find(id));
             return fresh;
         });
         stream.task.run(); // solo el primero ejecuta; los demás esperan el resultado
@@ -444,51 +444,111 @@ public final class LocalServer {
         return c;
     }
 
+    private JSONObject find(String id) throws Exception {
+        long start = System.currentTimeMillis();
+        String[] why = {""};
+        JSONObject quick = quickStream(id, why);
+        if (quick != null) {
+            how.put(id, "vía rápida, " + seconds(start));
+            return quick;
+        }
+        String url = "https://www.youtube.com/watch?v=" + id, format = "18/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]";
+        JSONObject slowResult;
+        try { // sin descargar la página ni el reproductor: bastante más corto
+            slowResult = query(url, "-f", format, "--extractor-args", "youtube:player_client=android_vr,android;player_skip=webpage,configs");
+        } catch (Exception e) {
+            slowResult = query(url, "-f", format);
+        }
+        how.put(id, "vía lenta, " + seconds(start) + " (" + why[0] + ")");
+        return slowResult;
+    }
+
+    private static String seconds(long start) { return (System.currentTimeMillis() - start + 500) / 1000 + " s"; }
+
     /** Dirección en un segundo; solo vale si de verdad entrega el video. */
-    private JSONObject quickStream(String id) {
-        if (slow.contains(id) || fastFailures >= 3) return null;
+    private JSONObject quickStream(String id, String[] why) {
+        if (slow.contains(id)) { why[0] = "la dirección rápida falló"; return null; }
+        if (fastFailures >= 4 && System.currentTimeMillis() < fastPaused) { why[0] = "vía rápida en pausa"; return null; }
         try {
             JSONObject source = youtube.stream(id);
-            if (source != null) {
-                HttpURLConnection c = open(source, "bytes=0-1");
-                int status = c.getResponseCode();
-                c.disconnect();
-                if (status == 200 || status == 206) { fastFailures = 0; return source; }
-            }
-        } catch (Exception ignored) { }
+            HttpURLConnection c = open(source, "bytes=0-1");
+            int status = c.getResponseCode();
+            c.disconnect();
+            if (status == 200 || status == 206) { fastFailures = 0; return source; }
+            why[0] = "video rechazado " + status;
+        } catch (Exception e) {
+            why[0] = String.valueOf(e.getMessage());
+        }
         fastFailures++;
+        fastPaused = System.currentTimeMillis() + 5 * 60_000;
         return null;
     }
 
     private void prepare(Request r, OutputStream out) throws Exception {
         String id = r.query.getOrDefault("id", "");
-        if (id.matches("[\\w-]{11}")) {
-            Callable<Void> work = () -> { resolve(id); return null; };
-            Future<Void> ready = pool.submit(work);
-            if ("1".equals(r.query.get("wait"))) try { ready.get(); } catch (Exception ignored) { }
+        if (id.matches("[\\w-]{11}") && !streams.containsKey(id)) {
+            Callable<Void> work = () -> {
+                long start = System.currentTimeMillis();
+                JSONObject quick = quickStream(id, new String[]{""});
+                if (quick != null) {
+                    Stream ready = new Stream();
+                    ready.task = new FutureTask<>(() -> quick);
+                    streams.putIfAbsent(id, ready);
+                    how.put(id, "vía rápida, " + seconds(start));
+                }
+                return null;
+            };
+            Future<Void> done = pool.submit(work);
+            if ("1".equals(r.query.get("wait"))) try { done.get(); } catch (Exception ignored) { }
         }
         head(out, 204, null, 0);
     }
 
+    private static final long CHUNK = 8L * 1024 * 1024;
+    private static final Pattern TOTAL = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)");
+
     private void stream(Request r, OutputStream out) throws Exception {
         String id = r.query.getOrDefault("id", "");
         if (!id.matches("[\\w-]{11}")) { text(out, 400, ""); return; }
+        Matcher wanted = RANGE.matcher(r.headers.getOrDefault("range", ""));
+        boolean partial = wanted.matches() && !wanted.group(1).isEmpty();
+        long from = partial ? Long.parseLong(wanted.group(1)) : 0;
+        long limit = partial && !wanted.group(2).isEmpty() ? Long.parseLong(wanted.group(2)) : Long.MAX_VALUE;
+
+        JSONObject source = null;
         HttpURLConnection c = null;
         int status = 0;
         for (int attempt = 0; attempt < 2; attempt++) {
-            c = open(resolve(id), r.headers.get("range"));
+            source = resolve(id);
+            c = open(source, "bytes=" + from + "-" + Math.min(limit, from + CHUNK - 1));
             status = c.getResponseCode();
             if (status == 200 || status == 206) break;
             streams.remove(id); // la dirección no sirve: se pide otra con yt-dlp
             slow.add(id);
         }
         if (status != 200 && status != 206) { text(out, 502, ""); return; }
+        Matcher got = TOTAL.matcher(String.valueOf(c.getHeaderField("Content-Range")));
+        if (status == 200 || !got.matches()) { // no admite tramos: se entrega tal cual
+            head(out, status, c.getContentType(), c.getContentLengthLong());
+            try (InputStream in = c.getInputStream()) { copy(in, out, Long.MAX_VALUE); }
+            return;
+        }
+        long total = Long.parseLong(got.group(3)), to = Math.min(limit, total - 1);
         List<String> extra = new ArrayList<>();
-        if (c.getHeaderField("Content-Range") != null) extra.add("Content-Range: " + c.getHeaderField("Content-Range"));
         extra.add("Accept-Ranges: bytes");
-        head(out, status, c.getContentType(), c.getContentLengthLong(), extra.toArray(new String[0]));
-        try (InputStream in = c.getInputStream()) { copy(in, out, Long.MAX_VALUE); }
-        finally { c.disconnect(); }
+        if (partial) extra.add("Content-Range: bytes " + from + "-" + to + "/" + total);
+        head(out, partial ? 206 : 200, c.getContentType(), to - from + 1, extra.toArray(new String[0]));
+        long next = from;
+        while (next <= to) {
+            long end = Math.min(to, next + CHUNK - 1);
+            if (next != from) {
+                c = open(source, "bytes=" + next + "-" + end);
+                if (c.getResponseCode() != 206) return;
+            }
+            try (InputStream in = c.getInputStream()) { copy(in, out, end - next + 1); }
+            out.flush();
+            next = end + 1;
+        }
     }
 
     /* ---------- descargas ---------- */

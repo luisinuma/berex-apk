@@ -27,6 +27,7 @@ public class YouTube {
 
     private static final String WEB_VERSION = "2.20260708.00.00";
     private static final String VR_VERSION = "1.65.10";
+    private static final String PHONE_VERSION = "21.26.364";
     private static final String VR_AGENT = "com.google.android.apps.youtube.vr.oculus/" + VR_VERSION
             + " (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip";
 
@@ -51,26 +52,43 @@ public class YouTube {
 
     public JSONObject channel(String query) throws Exception { return search(query, "EgIQAg==", null).channel; }
 
-    /** Dirección directa del video (MP4 360p con audio), o null si hay que usar yt-dlp. */
+    /** Dirección directa del video (MP4 360p con audio). Si no la consigue, explica por qué. */
     public JSONObject stream(String id) throws Exception {
-        JSONObject client = new JSONObject().put("clientName", "ANDROID_VR").put("clientVersion", VR_VERSION)
-                .put("deviceMake", "Oculus").put("deviceModel", "Quest 3").put("androidSdkVersion", 32)
-                .put("osName", "Android").put("osVersion", "12L").put("hl", "es");
+        String reason = "";
+        try {
+            JSONObject vr = new JSONObject().put("clientName", "ANDROID_VR").put("clientVersion", VR_VERSION)
+                    .put("deviceMake", "Oculus").put("deviceModel", "Quest 3").put("androidSdkVersion", 32)
+                    .put("osName", "Android").put("osVersion", "12L").put("hl", "es");
+            return player(id, vr, VR_AGENT, "28", VR_VERSION);
+        } catch (Exception e) {
+            reason = "A: " + e.getMessage();
+        }
+        try {
+            JSONObject phone = new JSONObject().put("clientName", "ANDROID").put("clientVersion", PHONE_VERSION)
+                    .put("androidSdkVersion", 30).put("osName", "Android").put("osVersion", "11").put("hl", "es");
+            return player(id, phone, "com.google.android.youtube/" + PHONE_VERSION + " (Linux; U; Android 11) gzip", "3", PHONE_VERSION);
+        } catch (Exception e) {
+            throw new Exception(reason + " · B: " + e.getMessage());
+        }
+    }
+
+    private JSONObject player(String id, JSONObject client, String agent, String name, String version) throws Exception {
         JSONObject body = new JSONObject().put("context", new JSONObject().put("client", client))
                 .put("videoId", id).put("contentCheckOk", true).put("racyCheckOk", true);
-        JSONObject data = call("player", body, VR_AGENT, "28", VR_VERSION);
+        JSONObject data = call("player", body, agent, name, version);
         JSONObject status = data.optJSONObject("playabilityStatus");
         JSONObject streaming = data.optJSONObject("streamingData");
-        if (status == null || streaming == null || !"OK".equals(status.optString("status"))) return null;
+        String state = status == null ? "sin estado" : status.optString("status");
+        if (streaming == null || !"OK".equals(state)) throw new Exception(state);
         JSONArray formats = streaming.optJSONArray("formats");
         for (int i = 0; formats != null && i < formats.length(); i++) {
             JSONObject f = formats.optJSONObject(i);
             if (f.optInt("itag") == 18 && !f.isNull("url")) {
                 return new JSONObject().put("url", f.optString("url"))
-                        .put("http_headers", new JSONObject().put("User-Agent", VR_AGENT));
+                        .put("http_headers", new JSONObject().put("User-Agent", agent));
             }
         }
-        return null;
+        throw new Exception("sin formato 18");
     }
 
     private JSONObject web(String endpoint, JSONObject body) throws Exception {

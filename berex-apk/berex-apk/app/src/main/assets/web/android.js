@@ -80,6 +80,30 @@
   Object.defineProperty(document, 'pictureInPictureEnabled', { value: true, configurable: true });
   document.getElementById('pipBtn').onclick = () => Android.floatVideo();
 
+  /* ----- cuánto tarda en cargar cada video y por qué vía ----- */
+  const video = document.getElementById('player');
+  const note = document.getElementById('playerNote');
+  let started = 0, clock = 0;
+  const elapsed = () => Math.round((Date.now() - started) / 1000);
+  for (const element of [video, document.getElementById('audio')]) {
+    element.addEventListener('loadstart', () => {
+      clearInterval(clock);
+      if (!element.getAttribute('src')?.includes('/api/stream')) return;
+      started = Date.now();
+      clock = setInterval(() => { note.textContent = `Cargando… ${elapsed()} s`; }, 1000);
+    });
+    element.addEventListener('canplay', async () => {
+      if (!clock) return;
+      clearInterval(clock);
+      clock = 0;
+      const total = elapsed();
+      const id = new URL(element.src).searchParams.get('id');
+      const { how } = await (await fetch('/api/how?id=' + id)).json();
+      note.textContent = `Listo en ${total} s · ${how}`;
+    });
+    for (const name of ['error', 'emptied']) element.addEventListener(name, () => { clearInterval(clock); clock = 0; });
+  }
+
   window.berexShare = url => {
     go('home');
     document.getElementById('url').value = url;
