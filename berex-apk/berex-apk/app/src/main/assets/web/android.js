@@ -89,8 +89,19 @@
     element.addEventListener('loadstart', () => {
       clearInterval(clock);
       if (!element.getAttribute('src')?.includes('/api/stream')) return;
+      video.poster = playlist[position]?.thumbnail || ''; // la miniatura mientras carga
       started = Date.now();
-      clock = setInterval(() => { note.textContent = `Cargando… ${elapsed()} s`; }, 1000);
+      const id = new URL(element.src).searchParams.get('id');
+      clock = setInterval(async () => {
+        const running = clock;
+        const how = await fetch('/api/how?id=' + id).then(r => r.json()).then(d => d.how).catch(() => '');
+        if (clock === running) note.textContent = `Cargando… ${elapsed()} s${how ? ' · ' + how : ''}`;
+      }, 1000);
+    });
+    // mientras suena una canción, se prepara la siguiente
+    element.addEventListener('playing', () => {
+      const next = playlist[position + 1];
+      if (next && element.getAttribute('src')?.includes('/api/stream')) fetch('/api/prepare?full=1&id=' + youtubeId(next.url));
     });
     element.addEventListener('canplay', async () => {
       if (!clock) return;

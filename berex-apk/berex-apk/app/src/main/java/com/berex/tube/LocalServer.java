@@ -454,6 +454,7 @@ public final class LocalServer {
         }
         String url = "https://www.youtube.com/watch?v=" + id, format = "18/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]";
         JSONObject slowResult;
+        how.put(id, "vía lenta (" + why[0] + ")"); // se ve en pantalla mientras carga
         try { // sin descargar la página ni el reproductor: bastante más corto
             slowResult = query(url, "-f", format, "--extractor-args", "youtube:player_client=visionos,android_vr;player_skip=webpage,configs");
         } catch (Exception e) {
@@ -488,7 +489,10 @@ public final class LocalServer {
 
     private void prepare(Request r, OutputStream out) throws Exception {
         String id = r.query.getOrDefault("id", "");
-        if (id.matches("[\\w-]{11}") && !streams.containsKey(id)) {
+        boolean full = "1".equals(r.query.get("full")); // la siguiente canción: se deja lista del todo
+        if (id.matches("[\\w-]{11}") && full) {
+            pool.submit(() -> { resolve(id); return null; });
+        } else if (id.matches("[\\w-]{11}") && !streams.containsKey(id)) {
             Callable<Void> work = () -> {
                 long start = System.currentTimeMillis();
                 JSONObject quick = quickStream(id, new String[]{""});
