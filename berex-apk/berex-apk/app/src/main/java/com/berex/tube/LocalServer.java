@@ -469,10 +469,11 @@ public final class LocalServer {
         if (fastFailures >= 4 && System.currentTimeMillis() < fastPaused) { why[0] = "vía rápida en pausa"; return null; }
         try {
             JSONObject source = youtube.stream(id, candidate -> {
-                HttpURLConnection c = open(candidate, "bytes=0-" + (CHUNK - 1)); // el mismo pedido que al reproducir
-                int status = c.getResponseCode();
-                c.disconnect();
-                return status;
+                int status = probe(candidate, "bytes=0-65535");
+                if (status != 200 && status != 206) return status;
+                // también más adelante: hay direcciones que solo entregan el comienzo (416 = el archivo es más corto)
+                int later = probe(candidate, "bytes=4194304-4259839");
+                return later == 416 ? status : later;
             });
             fastFailures = 0;
             return source;
@@ -482,6 +483,13 @@ public final class LocalServer {
         fastFailures++;
         fastPaused = System.currentTimeMillis() + 5 * 60_000;
         return null;
+    }
+
+    private static int probe(JSONObject source, String range) throws IOException {
+        HttpURLConnection c = open(source, range);
+        int status = c.getResponseCode();
+        c.disconnect();
+        return status;
     }
 
     private void prepare(Request r, OutputStream out) throws Exception {
@@ -519,7 +527,7 @@ public final class LocalServer {
         json(out, 200, answer);
     }
 
-    private static final long CHUNK = 8L * 1024 * 1024;
+    private static final long CHUNK = 1024 * 1024; // pedidos pequeños, como los del propio YouTube
     private static final Pattern TOTAL = Pattern.compile("bytes (\\d+)-(\\d+)/(\\d+)");
 
     private void stream(Request r, OutputStream out) throws Exception {

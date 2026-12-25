@@ -62,10 +62,15 @@ public class YouTube {
     /** Dirección directa del video (MP4 con audio). Si no la consigue, explica por qué. */
     public JSONObject stream(String id, Check check) throws Exception {
         StringBuilder why = new StringBuilder();
-        try { // el mismo pedido que hoy usan NewPipe y yt-dlp: no exige verificación
-            return works(vision(id), check).put("client", "V");
-        } catch (Exception e) {
-            why.append("V: ").append(e.getMessage());
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try { // el mismo pedido que hoy usan NewPipe y yt-dlp: no exige verificación
+                return works(vision(id), check).put("client", "V");
+            } catch (Exception e) {
+                String problem = String.valueOf(e.getMessage());
+                if (attempt == 0 && problem.contains("403")) { visionVisitor = null; continue; } // otra identificación
+                why.append("V: ").append(problem);
+                break;
+            }
         }
         try {
             JSONObject vr = new JSONObject().put("clientName", "ANDROID_VR").put("clientVersion", VR_VERSION)
@@ -88,7 +93,12 @@ public class YouTube {
 
     private static JSONObject works(JSONObject source, Check check) throws Exception {
         int status = check.status(source);
-        if (status != 200 && status != 206) throw new Exception("video rechazado " + status);
+        if (status != 200 && status != 206) {
+            // la dirección va atada a la IP: saber su tipo ayuda a explicar un rechazo
+            String url = source.optString("url");
+            String net = !url.contains("ip=") ? "" : url.matches(".*[?&]ip=[^&]*(:|%3[Aa]).*") ? " IPv6" : " IPv4";
+            throw new Exception("video rechazado " + status + net);
+        }
         if (!source.isNull("audio")) {
             int sound = check.status(new JSONObject().put("url", source.optString("audio")).put("http_headers", source.optJSONObject("http_headers")));
             if (sound != 200 && sound != 206) throw new Exception("audio rechazado " + sound);

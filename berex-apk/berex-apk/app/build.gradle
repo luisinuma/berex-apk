@@ -25,6 +25,9 @@ android {
         }
     }
 
+    // Sin modo depuración: Android desconfía más de las apps que lo traen activado.
+    buildTypes { debug { debuggable false } }
+
     packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

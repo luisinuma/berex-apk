@@ -337,3 +337,5 @@ body:has(#playerModal.mini[open]) main { padding-bottom: 340px; }
 @media (min-width: 900px) { main { max-width: 760px; } .bottombar { max-width: 760px; margin: auto; border-radius: var(--radius) var(--radius) 0 0; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 a.btn.ghost { color: var(--text); }
+
+#loopBtn[aria-pressed="true"] { background: var(--yellow); border-color: var(--yellow); color: #14161b; }

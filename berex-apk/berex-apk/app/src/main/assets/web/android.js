@@ -80,22 +80,25 @@
   Object.defineProperty(document, 'pictureInPictureEnabled', { value: true, configurable: true });
   document.getElementById('pipBtn').onclick = () => Android.floatVideo();
 
-  /* ----- cuánto tarda en cargar cada video y por qué vía ----- */
+  /* ----- carga de cada video (el detalle técnico solo sale al tocar el título) ----- */
   const video = document.getElementById('player');
   const note = document.getElementById('playerNote');
-  let started = 0, clock = 0;
+  let started = 0, clock = 0, current = '';
   const elapsed = () => Math.round((Date.now() - started) / 1000);
+  document.getElementById('playerTitle').addEventListener('click', async () => {
+    if (!current) return;
+    const { how } = await (await fetch('/api/how?id=' + current)).json();
+    note.textContent = how || 'Sin datos todavía.';
+  });
   for (const element of [video, document.getElementById('audio')]) {
     element.addEventListener('streamstart', () => {
       clearInterval(clock);
       video.poster = playlist[position]?.thumbnail || ''; // la miniatura mientras carga
       started = Date.now();
-      const id = element.dataset.stream;
-      clock = setInterval(async () => {
-        const running = clock;
-        if (element.dataset.stream !== id) return clearInterval(running);
-        const how = await fetch('/api/how?id=' + id).then(r => r.json()).then(d => d.how).catch(() => '');
-        if (clock === running) note.textContent = `Cargando… ${elapsed()} s${how ? ' · ' + how : ''}`;
+      const id = current = element.dataset.stream;
+      clock = setInterval(() => {
+        if (element.dataset.stream !== id) return clearInterval(clock);
+        if (elapsed() >= 4) note.textContent = 'Cargando… un momento';
       }, 1000);
     });
     // mientras suena una canción, se prepara la siguiente
@@ -103,17 +106,7 @@
       const next = playlist[position + 1];
       if (next && element.dataset.stream) fetch('/api/prepare?full=1&id=' + youtubeId(next.url));
     });
-    element.addEventListener('canplay', async () => {
-      if (!clock) return;
-      clearInterval(clock);
-      clock = 0;
-      const total = elapsed();
-      const id = element.dataset.stream;
-      if (!id) return;
-      const { how } = await (await fetch('/api/how?id=' + id)).json();
-      note.textContent = `Listo en ${total} s · ${how}`;
-    });
-    element.addEventListener('error', () => { clearInterval(clock); clock = 0; });
+    for (const name of ['canplay', 'error']) element.addEventListener(name, () => { clearInterval(clock); clock = 0; });
   }
 
   window.berexShare = url => {

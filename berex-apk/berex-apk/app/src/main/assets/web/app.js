@@ -223,6 +223,7 @@ let playing = null;
 let playlist = [], position = 0, failures = 0;
 // Modo música: solo suena el audio, así sigue con la pantalla del celular apagada.
 let audioMode = store.get('berex.audio', false);
+let repeatOne = store.get('berex.loop', false); // repetir la canción que suena
 const media = () => $(audioMode ? '#audio' : '#player');
 
 function unload(element) {
@@ -244,6 +245,9 @@ function paintPlayer() {
   $('#cover').hidden = !(audioMode && playing?.thumbnail);
   if (playing?.thumbnail) $('#cover').src = playing.thumbnail;
   UI.set($('#modeBtn'), audioMode ? 'film' : 'music', audioMode ? 'Ver video' : 'Modo música');
+  $('#loopBtn').hidden = !currentSource;
+  $('#loopBtn').setAttribute('aria-pressed', String(repeatOne));
+  UI.set($('#loopBtn'), 'repeat', repeatOne ? 'Repitiendo' : 'Repetir');
   $('#modeBtn').hidden = !currentSource;
   $('#pipBtn').hidden = audioMode || !currentSource || !document.pictureInPictureEnabled;
   $('#prevBtn').hidden = $('#nextBtn').hidden = !playing || playlist.length < 2;
@@ -854,12 +858,21 @@ for (const element of [$('#player'), $('#audio')]) {
     $('#playerNote').textContent = 'No se pudo reproducir. El archivo pudo expirar: descárgalo otra vez.';
   };
   element.oncanplay = () => { failures = 0; $('#playerNote').textContent = audioMode ? 'Modo música: puedes apagar la pantalla.' : ''; };
-  element.onended = () => playStep(1);
+  element.onended = () => {
+    if (!repeatOne) return playStep(1);
+    element.currentTime = 0;
+    element.play().catch(() => { });
+  };
 }
 $('#cover').onerror = () => { $('#cover').hidden = true; };
 $('#prevBtn').onclick = () => playStep(-1);
 $('#nextBtn').onclick = () => playStep(1);
 $('#miniBtn').onclick = () => setMini(!$('#playerModal').classList.contains('mini'));
+$('#loopBtn').onclick = () => {
+  repeatOne = !repeatOne;
+  store.set('berex.loop', repeatOne);
+  paintPlayer();
+};
 $('#modeBtn').onclick = () => {
   const at = media().currentTime;
   audioMode = !audioMode;
