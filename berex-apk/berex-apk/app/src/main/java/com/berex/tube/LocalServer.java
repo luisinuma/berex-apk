@@ -28,7 +28,7 @@ public final class LocalServer {
     private final Map<String, Cached> pages = new ConcurrentHashMap<>();
     private final Map<String, Stream> streams = new ConcurrentHashMap<>();
     private final Map<String, String> tokens = new ConcurrentHashMap<>();
-    private final Set<String> slow = ConcurrentHashMap.newKeySet();
+    private final Map<String, String> slow = new ConcurrentHashMap<>(); // id → por qué no sirvió la vía rápida
     private volatile int fastFailures;
     private volatile long fastPaused;
     private final Map<String, String> how = new ConcurrentHashMap<>();
@@ -138,6 +138,7 @@ public final class LocalServer {
                 case "/api/suggest": suggest(r, out); break;
                 case "/api/prepare": prepare(r, out); break;
                 case "/api/stream": stream(r, out); break;
+                case "/api/tracks": tracks(r, out); break;
                 case "/api/how": json(out, 200, new JSONObject().put("how", how.getOrDefault(r.query.getOrDefault("id", ""), ""))); break;
                 case "/api/download": download(r, out, s); break;
                 case "/api/mix": mix(r, out); break;
@@ -449,17 +450,13 @@ public final class LocalServer {
         String[] why = {""};
         JSONObject quick = quickStream(id, why);
         if (quick != null) {
-            how.put(id, "vía rápida " + str(quick, "client") + ", " + seconds(start));
+            String skipped = str(quick, "skipped");
+            how.put(id, "vía rápida " + str(quick, "client") + ", " + seconds(start) + (skipped.isEmpty() ? "" : " (" + skipped + ")"));
             return quick;
         }
         String url = "https://www.youtube.com/watch?v=" + id, format = "18/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]";
-        JSONObject slowResult;
         how.put(id, "vía lenta (" + why[0] + ")"); // se ve en pantalla mientras carga
-        try { // sin descargar la página ni el reproductor: bastante más corto
-            slowResult = query(url, "-f", format, "--extractor-args", "youtube:player_client=visionos,android_vr;player_skip=webpage,configs");
-        } catch (Exception e) {
-            slowResult = query(url, "-f", format);
-        }
+        JSONObject slowResult = query(url, "-f", format);
         how.put(id, "vía lenta, " + seconds(start) + " (" + why[0] + ")");
         return slowResult;
     }
@@ -468,11 +465,11 @@ public final class LocalServer {
 
     /** Dirección en un segundo; solo vale si de verdad entrega el video. */
     private JSONObject quickStream(String id, String[] why) {
-        if (slow.contains(id)) { why[0] = "la dirección rápida falló"; return null; }
+        if (slow.containsKey(id)) { why[0] = slow.get(id); return null; }
         if (fastFailures >= 4 && System.currentTimeMillis() < fastPaused) { why[0] = "vía rápida en pausa"; return null; }
         try {
             JSONObject source = youtube.stream(id, candidate -> {
-                HttpURLConnection c = open(candidate, "bytes=0-1");
+                HttpURLConnection c = open(candidate, "bytes=0-" + (CHUNK - 1)); // el mismo pedido que al reproducir
                 int status = c.getResponseCode();
                 c.disconnect();
                 return status;
@@ -500,7 +497,7 @@ public final class LocalServer {
                     Stream ready = new Stream();
                     ready.task = new FutureTask<>(() -> quick);
                     streams.putIfAbsent(id, ready);
-                    how.put(id, "vía rápida, " + seconds(start));
+                    how.put(id, "vía rápida " + str(quick, "client") + ", " + seconds(start));
                 }
                 return null;
             };
@@ -508,6 +505,18 @@ public final class LocalServer {
             if ("1".equals(r.query.get("wait"))) try { done.get(); } catch (Exception ignored) { }
         }
         head(out, 204, null, 0);
+    }
+
+    /** Dice a la pantalla si el video viene en un archivo o en dos pistas. */
+    private void tracks(Request r, OutputStream out) throws Exception {
+        String id = r.query.getOrDefault("id", "");
+        JSONObject answer = new JSONObject().put("split", false);
+        if (id.matches("[\\w-]{11}")) try {
+            JSONObject source = resolve(id);
+            if (!source.isNull("audio")) answer.put("split", true)
+                    .put("videoType", str(source, "video_type")).put("audioType", str(source, "audio_type"));
+        } catch (Exception ignored) { /* /api/stream dará el error */ }
+        json(out, 200, answer);
     }
 
     private static final long CHUNK = 8L * 1024 * 1024;
@@ -521,16 +530,24 @@ public final class LocalServer {
         long from = partial ? Long.parseLong(wanted.group(1)) : 0;
         long limit = partial && !wanted.group(2).isEmpty() ? Long.parseLong(wanted.group(2)) : Long.MAX_VALUE;
 
+        String track = r.query.getOrDefault("track", "");
+        if ("1".equals(r.query.get("plain")) && !slow.containsKey(id)) { // las dos pistas no se pudieron reproducir
+            slow.put(id, "las pistas separadas fallaron");
+            streams.remove(id);
+        }
+
         JSONObject source = null;
         HttpURLConnection c = null;
         int status = 0;
         for (int attempt = 0; attempt < 2; attempt++) {
             source = resolve(id);
+            if (!source.isNull("audio") && !"v".equals(track)) source = new JSONObject().put("url", str(source, "audio"))
+                    .put("client", str(source, "client")).put("http_headers", source.optJSONObject("http_headers"));
             c = open(source, "bytes=" + from + "-" + Math.min(limit, from + CHUNK - 1));
             status = c.getResponseCode();
             if (status == 200 || status == 206) break;
             streams.remove(id); // la dirección no sirve: se pide otra con yt-dlp
-            slow.add(id);
+            slow.put(id, "rápida " + str(source, "client") + " dio " + status);
         }
         if (status != 200 && status != 206) { text(out, 502, ""); return; }
         Matcher got = TOTAL.matcher(String.valueOf(c.getHeaderField("Content-Range")));

@@ -86,14 +86,14 @@
   let started = 0, clock = 0;
   const elapsed = () => Math.round((Date.now() - started) / 1000);
   for (const element of [video, document.getElementById('audio')]) {
-    element.addEventListener('loadstart', () => {
+    element.addEventListener('streamstart', () => {
       clearInterval(clock);
-      if (!element.getAttribute('src')?.includes('/api/stream')) return;
       video.poster = playlist[position]?.thumbnail || ''; // la miniatura mientras carga
       started = Date.now();
-      const id = new URL(element.src).searchParams.get('id');
+      const id = element.dataset.stream;
       clock = setInterval(async () => {
         const running = clock;
+        if (element.dataset.stream !== id) return clearInterval(running);
         const how = await fetch('/api/how?id=' + id).then(r => r.json()).then(d => d.how).catch(() => '');
         if (clock === running) note.textContent = `Cargando… ${elapsed()} s${how ? ' · ' + how : ''}`;
       }, 1000);
@@ -101,18 +101,19 @@
     // mientras suena una canción, se prepara la siguiente
     element.addEventListener('playing', () => {
       const next = playlist[position + 1];
-      if (next && element.getAttribute('src')?.includes('/api/stream')) fetch('/api/prepare?full=1&id=' + youtubeId(next.url));
+      if (next && element.dataset.stream) fetch('/api/prepare?full=1&id=' + youtubeId(next.url));
     });
     element.addEventListener('canplay', async () => {
       if (!clock) return;
       clearInterval(clock);
       clock = 0;
       const total = elapsed();
-      const id = new URL(element.src).searchParams.get('id');
+      const id = element.dataset.stream;
+      if (!id) return;
       const { how } = await (await fetch('/api/how?id=' + id)).json();
       note.textContent = `Listo en ${total} s · ${how}`;
     });
-    for (const name of ['error', 'emptied']) element.addEventListener(name, () => { clearInterval(clock); clock = 0; });
+    element.addEventListener('error', () => { clearInterval(clock); clock = 0; });
   }
 
   window.berexShare = url => {

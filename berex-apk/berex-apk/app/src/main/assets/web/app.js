@@ -226,6 +226,7 @@ let audioMode = store.get('berex.audio', false);
 const media = () => $(audioMode ? '#audio' : '#player');
 
 function unload(element) {
+  Tracks.stop(element);
   element.pause();
   element.removeAttribute('src');
   element.load();
@@ -234,8 +235,7 @@ function unload(element) {
 function loadSource(at = 0) {
   unload($(audioMode ? '#player' : '#audio'));
   const element = media();
-  element.src = at ? `${currentSource.split('#')[0]}#t=${Math.floor(at)}` : currentSource;
-  element.play().catch(() => { /* el usuario toca reproducir */ });
+  Tracks.play(element, at ? `${currentSource.split('#')[0]}#t=${Math.floor(at)}` : currentSource);
 }
 
 function paintPlayer() {
@@ -849,7 +849,7 @@ $('#playerClose').onclick = () => $('#playerModal').close();
 $('#playerModal').onclose = closePlayer;
 for (const element of [$('#player'), $('#audio')]) {
   element.onerror = () => {
-    if (!element.getAttribute('src')) return;
+    if (!element.getAttribute('src') || Tracks.recover(element)) return;
     if (playerFallback) return playerFallback();
     $('#playerNote').textContent = 'No se pudo reproducir. El archivo pudo expirar: descárgalo otra vez.';
   };

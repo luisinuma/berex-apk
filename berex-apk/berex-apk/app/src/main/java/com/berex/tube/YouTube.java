@@ -71,7 +71,7 @@ public class YouTube {
             JSONObject vr = new JSONObject().put("clientName", "ANDROID_VR").put("clientVersion", VR_VERSION)
                     .put("deviceMake", "Oculus").put("deviceModel", "Quest 3").put("androidSdkVersion", 32)
                     .put("osName", "Android").put("osVersion", "12L").put("hl", "es");
-            return works(player(WEB_API, id, vr, VR_AGENT, "28", VR_VERSION), check).put("client", "A");
+            return works(player(WEB_API, id, vr, VR_AGENT, "28", VR_VERSION), check).put("client", "A").put("skipped", why.toString());
         } catch (Exception e) {
             why.append("; A: ").append(e.getMessage());
         }
@@ -79,7 +79,7 @@ public class YouTube {
             JSONObject phone = new JSONObject().put("clientName", "ANDROID").put("clientVersion", PHONE_VERSION)
                     .put("androidSdkVersion", 30).put("osName", "Android").put("osVersion", "11").put("hl", "es");
             return works(player(WEB_API, id, phone, "com.google.android.youtube/" + PHONE_VERSION + " (Linux; U; Android 11) gzip",
-                    "3", PHONE_VERSION), check).put("client", "B");
+                    "3", PHONE_VERSION), check).put("client", "B").put("skipped", why.toString());
         } catch (Exception e) {
             why.append("; B: ").append(e.getMessage());
         }
@@ -89,6 +89,10 @@ public class YouTube {
     private static JSONObject works(JSONObject source, Check check) throws Exception {
         int status = check.status(source);
         if (status != 200 && status != 206) throw new Exception("video rechazado " + status);
+        if (!source.isNull("audio")) {
+            int sound = check.status(new JSONObject().put("url", source.optString("audio")).put("http_headers", source.optJSONObject("http_headers")));
+            if (sound != 200 && sound != 206) throw new Exception("audio rechazado " + sound);
+        }
         return source;
     }
 
@@ -135,9 +139,32 @@ public class YouTube {
             if (f.optInt("itag") == 18) best = f;
             else if (best == null && mime.startsWith("video/mp4") && mime.contains("mp4a")) best = f;
         }
-        if (best == null) throw new Exception("sin video directo");
-        return new JSONObject().put("url", best.optString("url"))
-                .put("http_headers", new JSONObject().put("User-Agent", agent));
+        JSONObject headers = new JSONObject().put("User-Agent", agent);
+        if (best != null) return new JSONObject().put("url", best.optString("url")).put("http_headers", headers);
+        return split(streaming.optJSONArray("adaptiveFormats"), headers);
+    }
+
+    /** Sin archivo único: la mejor imagen H.264 hasta 480p y el audio AAC, por separado. */
+    private static JSONObject split(JSONArray formats, JSONObject headers) throws Exception {
+        JSONObject video = null, audio = null;
+        for (int i = 0; formats != null && i < formats.length(); i++) {
+            JSONObject f = formats.optJSONObject(i);
+            if (f.isNull("url")) continue;
+            String mime = f.optString("mimeType");
+            if (mime.startsWith("video/mp4") && mime.contains("avc1")) {
+                // el lado corto, para que los videos verticales no queden fuera
+                int size = Math.min(f.optInt("height"), f.optInt("width") > 0 ? f.optInt("width") : f.optInt("height"));
+                if (size <= 480 && (video == null || size > video.optInt("size"))) video = f.put("size", size);
+            } else if (mime.startsWith("audio/mp4")) {
+                JSONObject track = f.optJSONObject("audioTrack");
+                boolean original = track == null || track.optBoolean("audioIsDefault");
+                if (original && (audio == null || f.optInt("itag") == 140)) audio = f;
+            }
+        }
+        if (video == null || audio == null) throw new Exception("sin video directo");
+        return new JSONObject().put("url", video.optString("url")).put("audio", audio.optString("url"))
+                .put("video_type", video.optString("mimeType")).put("audio_type", audio.optString("mimeType"))
+                .put("http_headers", headers);
     }
 
     private JSONObject web(String endpoint, JSONObject body) throws Exception {
