@@ -339,3 +339,29 @@ body:has(#playerModal.mini[open]) main { padding-bottom: 340px; }
 a.btn.ghost { color: var(--text); }
 
 #loopBtn[aria-pressed="true"] { background: var(--yellow); border-color: var(--yellow); color: #14161b; }
+
+/* ---------- radios ---------- */
+.bottombar { grid-template-columns: repeat(7, 1fr); }
+.bottombar .ic { padding: 3px 8px; }
+.bottombar span { font-size: .62rem; }
+.radio-chips { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0 2px; }
+.radio-chips button { flex: none; padding: 7px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--raised); font-size: .82rem; }
+.radio-chips [aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: var(--on-teal); font-weight: 700; }
+.radio-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.radio-grid li { min-width: 0; }
+.radio-grid button { width: 100%; padding: 6px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); display: flex; flex-direction: column; gap: 6px; }
+.radio-grid button.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.radio-grid button > span:last-child { font-size: .74rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radio-logo { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--raised); color: var(--teal); }
+.radio-logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
+.radio-bar { position: fixed; left: 8px; right: 8px; bottom: calc(68px + env(safe-area-inset-bottom)); z-index: 7; max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 2px; padding: 8px 6px; border-radius: 16px; background: var(--card); border: 1px solid var(--gold); box-shadow: 0 8px 30px #0006; }
+.radio-bar #radioArt { width: 44px; flex: none; }
+.radio-info { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-left: 4px; }
+.radio-info strong, .radio-info span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.radio-info strong { font-size: .84rem; }
+.radio-info span { font-size: .72rem; color: var(--muted); }
+.radio-bar .icon-btn { width: 32px; height: 36px; flex: none; }
+#radioFav[aria-pressed="true"] { color: var(--gold); }
+#radioFav[aria-pressed="true"] .ic { fill: currentColor; }
+body.has-radio main { padding-bottom: 180px; }
+body.mixing .radio-bar { display: none; }

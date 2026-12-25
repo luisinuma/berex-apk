@@ -42,6 +42,7 @@
     <div class="drawer-head"><strong>BEREX TUBE</strong><span>Tu centro de descargas</span></div>
     <button data-go="home" data-icon="home"><span>Inicio</span></button>
     <button data-go="videos" data-icon="video"><span>YouTube sin anuncios</span></button>
+    <button data-go="radio" data-icon="radio"><span>Radios del Perú</span></button>
     <button data-go="dj" data-icon="headphones"><span>Auto DJ</span></button>
     <button data-go="batch" data-icon="layers"><span>Descarga por lotes</span></button>
     <button data-go="more" data-icon="help"><span>Cómo empezar</span></button>
@@ -263,11 +264,38 @@
       <p id="historyEmpty" class="empty">No hay elementos que mostrar.</p>
       <button id="clearHistory" class="btn danger block">Borrar historial</button>
     </section>
+    <!-- RADIOS DEL PERÚ -->
+    <section id="view-radio" class="view" hidden>
+      <h2>Radios del Perú</h2>
+      <input id="radioSearch" type="search" placeholder="Buscar emisora o ciudad" aria-label="Buscar emisora">
+      <div id="radioChips" class="radio-chips">
+        <button type="button" data-region="all" aria-pressed="true">Todas</button>
+        <button type="button" data-region="costa" aria-pressed="false">Costa</button>
+        <button type="button" data-region="sierra" aria-pressed="false">Sierra</button>
+        <button type="button" data-region="selva" aria-pressed="false">Selva</button>
+        <button type="button" data-region="fav" aria-pressed="false">Favoritas</button>
+        <button type="button" data-region="other" aria-pressed="false">Sin región</button>
+      </div>
+      <p id="radioStatus" class="muted" role="status"></p>
+      <button id="radioRetry" type="button" class="btn ghost block" hidden>Reintentar</button>
+      <ul id="radioGrid" class="radio-grid"></ul>
+    </section>
   </main>
+
+  <div id="radioBar" class="radio-bar" hidden>
+    <span id="radioArt"></span>
+    <div class="radio-info"><strong id="radioName"></strong><span id="radioState" role="status"></span></div>
+    <button id="radioPrev" type="button" class="icon-btn" aria-label="Emisora anterior" data-icon="prev"></button>
+    <button id="radioPlay" type="button" class="icon-btn" aria-label="Pausar" data-icon="pause"></button>
+    <button id="radioNext" type="button" class="icon-btn" aria-label="Emisora siguiente" data-icon="next"></button>
+    <button id="radioFav" type="button" class="icon-btn" aria-label="Favorita" aria-pressed="false" data-icon="star"></button>
+    <button id="radioClose" type="button" class="icon-btn" aria-label="Cerrar radio" data-icon="close"></button>
+  </div>
 
   <nav class="bottombar">
     <button data-go="home" class="active" data-icon="home"><span>Inicio</span></button>
     <button data-go="videos" data-icon="video"><span>Videos</span></button>
+    <button data-go="radio" data-icon="radio"><span>Radios</span></button>
     <button data-go="dj" data-icon="headphones"><span>Auto DJ</span></button>
     <button data-go="batch" data-icon="layers"><span>Lotes</span></button>
     <button data-go="downloads" data-icon="download"><span>Descargas</span><i id="badge" hidden>0</i></button>
@@ -339,6 +367,7 @@
   <script src="dj.js" defer></script>
   <script src="mixer.js" defer></script>
   <script src="fx.js" defer></script>
+  <script src="radio.js" defer></script>
   <script src="android.js" defer></script>
 </body>
 </html>
