@@ -27,7 +27,13 @@ public final class LocalServer {
     private final Semaphore downloads = new Semaphore(2, true);
     private final Map<String, Cached> pages = new ConcurrentHashMap<>();
     private final Map<String, Stream> streams = new ConcurrentHashMap<>();
+    private final Map<String, String> tokens = new ConcurrentHashMap<>();
+    private final Set<String> slow = ConcurrentHashMap.newKeySet();
+    private volatile int fastFailures;
     private ServerSocket socket;
+    public YouTube youtube = new YouTube(null);
+
+    private interface Fast { YouTube.Page get(String token) throws Exception; }
 
     public LocalServer(Engine engine, Web web, File dir, String token) {
         this.engine = engine;
@@ -295,12 +301,34 @@ public final class LocalServer {
         Cached(String body) { this.body = body; }
     }
 
-    private void listing(Request r, OutputStream out, String url) throws Exception {
+    private static JSONArray only(JSONArray items, String kind) {
+        JSONArray result = new JSONArray();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject item = items.optJSONObject(i);
+            if (kind == null || kind.equals(item.optString("kind"))) result.put(item);
+        }
+        return result;
+    }
+
+    private void listing(Request r, OutputStream out, String url, String kind, Fast fast) throws Exception {
         int page = 1;
         try { page = Math.min(50, Math.max(1, Integer.parseInt(r.query.getOrDefault("page", "1")))); } catch (NumberFormatException ignored) { }
         String key = page + " " + url;
         Cached cached = pages.get(key);
         if (cached == null || cached.expires < System.currentTimeMillis()) {
+            JSONObject body = null;
+            String token = page > 1 ? tokens.get(key) : null;
+            if (page == 1 || token != null) {
+                try { // camino rápido
+                    YouTube.Page found = fast.get(token);
+                    JSONArray items = only(found.items, kind);
+                    if (items.length() > 0) {
+                        body = new JSONObject().put("items", items).put("more", found.next != null);
+                        if (found.next != null) tokens.put((page + 1) + " " + url, found.next);
+                    }
+                } catch (Exception ignored) { /* se intenta con yt-dlp */ }
+            }
+            if (body == null) {
             int first = (page - 1) * PAGE + 1;
             JSONObject data = query(url, "--flat-playlist", "--yes-playlist", "-I", first + ":" + (first + PAGE - 1));
             JSONArray entries = data.optJSONArray("entries"), items = new JSONArray();
@@ -308,9 +336,11 @@ public final class LocalServer {
                 JSONObject found = item(entries.optJSONObject(i));
                 if (found != null) items.put(found);
             }
-            cached = new Cached(new JSONObject().put("items", items).put("more", entries != null && entries.length() >= PAGE).toString());
+            body = new JSONObject().put("items", items).put("more", entries != null && entries.length() >= PAGE);
+            }
+            cached = new Cached(body.toString());
             if (pages.size() > 100) pages.clear();
-            if (items.length() > 0) pages.put(key, cached);
+            if (body.optJSONArray("items").length() > 0) pages.put(key, cached);
         }
         byte[] data = cached.body.getBytes(StandardCharsets.UTF_8);
         head(out, 200, "application/json; charset=utf-8", data.length);
@@ -325,13 +355,19 @@ public final class LocalServer {
     private void search(Request r, OutputStream out) throws Exception {
         String q = words(r);
         if (q == null) { json(out, 400, new JSONObject().put("error", "Escribe qué quieres buscar.")); return; }
-        listing(r, out, searchUrl(q, "lists".equals(r.query.get("kind")) ? "EgIQAw%3D%3D" : "EgIQAQ%3D%3D"));
+        boolean lists = "lists".equals(r.query.get("kind"));
+        listing(r, out, searchUrl(q, lists ? "EgIQAw%3D%3D" : "EgIQAQ%3D%3D"), lists ? "list" : "video",
+                token -> youtube.search(q, lists ? "EgIQAw==" : "EgIQAQ==", token));
     }
 
     private void channel(Request r, OutputStream out) throws Exception {
         String q = words(r);
         JSONObject found = null;
+        boolean answered = false;
         if (q != null) {
+            try { found = youtube.channel(q); answered = found != null; } catch (Exception ignored) { }
+        }
+        if (q != null && !answered) {
             JSONArray entries = query(searchUrl(q, "EgIQAg%3D%3D"), "--flat-playlist", "--yes-playlist", "-I", "1").optJSONArray("entries");
             JSONObject e = entries == null ? null : entries.optJSONObject(0);
             if (e != null) {
@@ -347,8 +383,10 @@ public final class LocalServer {
 
     private void browse(Request r, OutputStream out) throws Exception {
         String id = r.query.getOrDefault("id", "");
-        if (id.matches("UC[\\w-]{22}")) listing(r, out, "https://www.youtube.com/channel/" + id + "/videos");
-        else if (id.matches("(?!RD)[\\w-]{13,64}")) listing(r, out, "https://www.youtube.com/playlist?list=" + id);
+        if (id.matches("UC[\\w-]{22}")) listing(r, out, "https://www.youtube.com/channel/" + id + "/videos", "video",
+                token -> youtube.list("VLUU" + id.substring(2), token));
+        else if (id.matches("(?!RD)[\\w-]{13,64}")) listing(r, out, "https://www.youtube.com/playlist?list=" + id, "video",
+                token -> youtube.list("VL" + id, token));
         else json(out, 400, new JSONObject().put("error", "Canal o lista no válidos."));
     }
 
@@ -379,7 +417,10 @@ public final class LocalServer {
         Stream stream = streams.compute(id, (key, old) -> {
             if (old != null && old.expires > System.currentTimeMillis()) return old;
             Stream fresh = new Stream();
-            fresh.task = new FutureTask<>(() -> query("https://www.youtube.com/watch?v=" + id, "-f", "18/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]"));
+            fresh.task = new FutureTask<>(() -> {
+                JSONObject quick = quickStream(id);
+                return quick != null ? quick : query("https://www.youtube.com/watch?v=" + id, "-f", "18/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]");
+            });
             return fresh;
         });
         stream.task.run(); // solo el primero ejecuta; los demás esperan el resultado
@@ -391,6 +432,32 @@ public final class LocalServer {
             streams.remove(id);
             throw e;
         }
+    }
+
+    private static HttpURLConnection open(JSONObject source, String range) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(str(source, "url")).openConnection();
+        c.setConnectTimeout(15_000);
+        c.setReadTimeout(30_000);
+        JSONObject headers = source.optJSONObject("http_headers");
+        if (headers != null) for (Iterator<String> it = headers.keys(); it.hasNext(); ) { String name = it.next(); c.setRequestProperty(name, str(headers, name)); }
+        if (range != null) c.setRequestProperty("Range", range);
+        return c;
+    }
+
+    /** Dirección en un segundo; solo vale si de verdad entrega el video. */
+    private JSONObject quickStream(String id) {
+        if (slow.contains(id) || fastFailures >= 3) return null;
+        try {
+            JSONObject source = youtube.stream(id);
+            if (source != null) {
+                HttpURLConnection c = open(source, "bytes=0-1");
+                int status = c.getResponseCode();
+                c.disconnect();
+                if (status == 200 || status == 206) { fastFailures = 0; return source; }
+            }
+        } catch (Exception ignored) { }
+        fastFailures++;
+        return null;
     }
 
     private void prepare(Request r, OutputStream out) throws Exception {
@@ -406,15 +473,16 @@ public final class LocalServer {
     private void stream(Request r, OutputStream out) throws Exception {
         String id = r.query.getOrDefault("id", "");
         if (!id.matches("[\\w-]{11}")) { text(out, 400, ""); return; }
-        JSONObject source = resolve(id);
-        HttpURLConnection c = (HttpURLConnection) new URL(str(source, "url")).openConnection();
-        c.setConnectTimeout(15_000);
-        c.setReadTimeout(30_000);
-        JSONObject headers = source.optJSONObject("http_headers");
-        if (headers != null) for (Iterator<String> it = headers.keys(); it.hasNext(); ) { String name = it.next(); c.setRequestProperty(name, str(headers, name)); }
-        if (r.headers.containsKey("range")) c.setRequestProperty("Range", r.headers.get("range"));
-        int status = c.getResponseCode();
-        if (status != 200 && status != 206) { streams.remove(id); text(out, 502, ""); return; }
+        HttpURLConnection c = null;
+        int status = 0;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            c = open(resolve(id), r.headers.get("range"));
+            status = c.getResponseCode();
+            if (status == 200 || status == 206) break;
+            streams.remove(id); // la dirección no sirve: se pide otra con yt-dlp
+            slow.add(id);
+        }
+        if (status != 200 && status != 206) { text(out, 502, ""); return; }
         List<String> extra = new ArrayList<>();
         if (c.getHeaderField("Content-Range") != null) extra.add("Content-Range: " + c.getHeaderField("Content-Range"));
         extra.add("Accept-Ranges: bytes");

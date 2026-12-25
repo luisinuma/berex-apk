@@ -2,19 +2,23 @@ package com.berex.tube;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PictureInPictureParams;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.Rational;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -55,10 +59,21 @@ public class MainActivity extends Activity {
     private PermissionRequest micRequest;
     private View fullView;
     private WebChromeClient.CustomViewCallback fullCallback;
+    private volatile boolean videoPlaying;
+    private boolean stopped;
+
+    /** Para el WebView la pantalla sigue "visible": así no corta la música al apagarse. */
+    private static class BackgroundWebView extends WebView {
+        BackgroundWebView(Context context) { super(context); }
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(View.VISIBLE);
+        }
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        web = new WebView(this);
+        web = new BackgroundWebView(this);
+        if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         web.setBackgroundColor(0xFF07090D);
         setContentView(web);
 
@@ -86,6 +101,7 @@ public class MainActivity extends Activity {
         readShare(getIntent());
         web.loadUrl(base + "/");
 
+        KeepAliveService.commands = this::command;
         Intent keep = new Intent(this, KeepAliveService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(keep); else startService(keep);
         if (Build.VERSION.SDK_INT <= 28 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
@@ -93,7 +109,47 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void command(String name) {
+        runOnUiThread(() -> web.evaluateJavascript("window.berexMedia && berexMedia(" + JSONObject.quote(name) + ")", null));
+    }
+
+    /* ---------- ventana flotante ---------- */
+    private void floatWindow() {
+        if (Build.VERSION.SDK_INT >= 26 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            web.evaluateJavascript("window.berexPip && berexPip(true)", null);
+            try {
+                enterPictureInPictureMode(new PictureInPictureParams.Builder().setAspectRatio(new Rational(16, 9)).build());
+                return;
+            } catch (IllegalStateException | IllegalArgumentException ignored) { }
+            web.evaluateJavascript("window.berexPip && berexPip(false)", null);
+        }
+        Toast.makeText(this, "Este celular no permite la ventana flotante.", Toast.LENGTH_LONG).show();
+    }
+
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (videoPlaying && fullView == null) floatWindow();
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean floating, Configuration config) {
+        super.onPictureInPictureModeChanged(floating, config);
+        web.evaluateJavascript("window.berexPip && berexPip(" + floating + ")", null);
+        // Si se cerró la ventanita con la X, se pausa el video.
+        if (!floating) web.postDelayed(() -> { if (stopped) command("pause"); }, 400);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        stopped = false;
+    }
+
+    @Override protected void onStop() {
+        stopped = true;
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
+        KeepAliveService.commands = null;
         stopService(new Intent(this, KeepAliveService.class));
         if (server != null) server.stop();
         web.destroy();
@@ -232,6 +288,15 @@ public class MainActivity extends Activity {
             ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             ClipData clip = manager.getPrimaryClip();
             return clip == null || clip.getItemCount() == 0 ? "" : String.valueOf(clip.getItemAt(0).coerceToText(MainActivity.this));
+        }
+
+        @JavascriptInterface public void media(boolean playing, String title, boolean video) {
+            videoPlaying = playing && video;
+            KeepAliveService.update(playing, title);
+        }
+
+        @JavascriptInterface public void floatVideo() {
+            runOnUiThread(MainActivity.this::floatWindow);
         }
 
         @JavascriptInterface public void save(String path) {

@@ -52,13 +52,18 @@ final class PhoneEngine implements Engine {
         }
     }
 
+    // No bloquea: la búsqueda funciona mientras yt-dlp se prepara.
     @Override public boolean ready() {
+        return started.getCount() > 0 || ok;
+    }
+
+    private boolean await() {
         try { started.await(120, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         return ok;
     }
 
     @Override public String run(String id, String url, List<String> options, Lines lines) throws Exception {
-        if (!ready()) throw new IOException("ERROR: no se pudo iniciar yt-dlp en este celular.");
+        if (!await()) throw new IOException("ERROR: no se pudo iniciar yt-dlp en este celular.");
         YoutubeDLRequest request = new YoutubeDLRequest(url);
         request.addOption("--cache-dir", new File(context.getCacheDir(), "yt-dlp").getAbsolutePath());
         request.addCommands(options);
