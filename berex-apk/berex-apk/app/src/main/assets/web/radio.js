@@ -16,6 +16,20 @@
   // Estas palabras también son nombres comunes de radios: solo valen si vienen como ubicación.
   const AMBIGUOUS = /^(la libertad|san martin|amazonas|la merced|junin|pasco|barranca|villa rica|ilo)$/;
 
+  // Emisoras que no están en el directorio: el audio se busca en su página al tocarlas.
+  const LOCAL = [
+    ['oriente', 'Radio Oriente 99.5', 'Yurimaguas', 'http://app.roriente.org/'],
+    ['rtvtotal', 'RTV Total 98.3', 'Yurimaguas', 'https://zeno.fm/radio/rtv-total-en-vivo/'],
+    ['uranio', 'Uranio Radio 101.3', 'Yurimaguas', 'https://uranioradio.com/'],
+    ['amazonia', 'Radio Amazonía 100.1', 'Yurimaguas', 'https://www.radioamazoniayurimaguas.com/'],
+    ['lagunas', 'Radio Oriente Lagunas', 'Lagunas', 'https://app3.roriente.org/'],
+    ['sanlorenzo', 'Radio Oriente San Lorenzo', 'San Lorenzo', 'https://app2.roriente.org/'],
+    ['ondat', 'Radio Onda T', 'Loreto', 'https://ondat.multiserviciospc911.com/'],
+    ['caynarachi', 'La Voz del Caynarachi', 'San Martín', 'https://lvc.multiserviciospc911.com/']
+  ];
+  const found = store.get('berex.radio.found', {}); // direcciones de audio ya encontradas
+  const local = LOCAL.map(([key, name, state, page]) => ({ id: 'local-' + key, name, state, page, url: found['local-' + key] || '', logo: '', region: 'selva' }));
+
   const plain = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
   function regionOf(station) {
@@ -38,7 +52,17 @@
   audio.preload = 'none';
   let stations = store.get('berex.radio.list', []);
   let favorites = store.get('berex.radio.fav', []); // se guardan completas
+  let mine = store.get('berex.radio.mine', []); // las que agrega el usuario
   let filter = 'all', current = null, loading = false, loaded = false;
+  let watchdog = 0, proxied = false, checking = false;
+
+  let dead = new Set(store.get('berex.radio.dead', [])); // no respondieron la última vez
+  function mark(id, ok) {
+    if (ok === !dead.has(id)) return false;
+    if (ok) dead.delete(id); else dead.add(id);
+    store.set('berex.radio.dead', [...dead]);
+    return true;
+  }
 
   const isFavorite = station => favorites.some(f => f.id === station.id);
 
@@ -46,7 +70,7 @@
     const seen = new Set();
     return list.map(s => ({
       id: String(s.stationuuid), name: String(s.name || '').trim().slice(0, 60), url: s.url_resolved || s.url,
-      logo: /^https?:\/\//.test(s.favicon) ? s.favicon : '', state: String(s.state || '').trim(), tags: String(s.tags || '')
+      logo: /^https?:\/\//.test(s.favicon) ? s.favicon : '', home: /^https?:\/\//.test(s.homepage) ? s.homepage : '', state: String(s.state || '').trim(), tags: String(s.tags || '')
     })).filter(s => {
       const key = plain(s.name) + '|' + s.url;
       if (!s.name || !/^https?:\/\//.test(s.url) || seen.has(key)) return false;
@@ -77,28 +101,40 @@
 
   function logo(station) {
     const box = el('span', { className: 'radio-logo' }, el('b', { textContent: station.name.replace(/^radio\s+/i, '').slice(0, 2).toUpperCase() }));
-    if (station.logo) box.append(el('img', { src: station.logo, alt: '', loading: 'lazy', onerror: e => e.target.remove() }));
+    // primero la imagen directa; si no abre, la app la busca (también en la página de la emisora)
+    const home = station.page || station.home || '';
+    const search = station.logo || home ? `/api/logo?u=${encodeURIComponent(station.logo)}&page=${encodeURIComponent(home)}` : '';
+    if (search) box.append(el('img', {
+      src: station.logo || search, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
+      onerror: e => { if (e.target.getAttribute('src') === station.logo && station.logo) e.target.src = search; else e.target.remove(); }
+    }));
     return box;
   }
 
   function visible() {
     const words = plain($('#radioSearch').value).trim();
-    const pool = filter === 'fav' ? favorites : stations;
+    const pool = filter === 'fav' ? favorites : [...mine, ...local, ...stations];
     return pool.filter(s => (filter === 'all' || filter === 'fav' || s.region === (filter === 'other' ? '' : filter))
-      && (!words || plain(`${s.name} ${s.state}`).includes(words)));
+      && (!words || plain(`${s.name} ${s.state}`).includes(words)))
+      .sort((a, b) => dead.has(a.id) - dead.has(b.id)); // las que no responden, al final
   }
 
   function render() {
     const list = visible();
     $('#radioGrid').replaceChildren(...list.map(station => el('li', {},
       el('button', {
-        type: 'button', className: station.id === current?.id ? 'on' : '', onclick: () => play(station)
-      }, logo(station), el('span', { textContent: station.name })))));
+        type: 'button', className: [station.id === current?.id && 'on', dead.has(station.id) && 'dead'].filter(Boolean).join(' '),
+        onclick: () => play(station)
+      }, logo(station), el('span', { textContent: station.name })),
+      station.own && el('button', {
+        type: 'button', className: 'radio-del', textContent: '×', ariaLabel: 'Quitar ' + station.name, onclick: () => remove(station)
+      }))));
     const status = loading ? 'Cargando emisoras…'
-      : !stations.length && filter !== 'fav' ? 'No se pudo cargar la lista. Revisa tu internet.'
+      : !stations.length && !list.length && filter !== 'fav' ? 'No se pudo cargar la lista. Revisa tu internet.'
         : !list.length ? (filter === 'fav' ? 'Aún no tienes favoritas. Toca la estrella mientras escuchas.' : 'No se encontraron emisoras.')
           : `${list.length} emisoras`;
-    $('#radioStatus').textContent = status;
+    if (!checking) $('#radioStatus').textContent = status;
+    $('#radioCheck').hidden = !list.length;
     $('#radioRetry').hidden = loading || stations.length > 0;
   }
 
@@ -115,10 +151,54 @@
     $('#radioFav').setAttribute('aria-pressed', String(isFavorite(current)));
   }
 
-  function connect() {
+  async function findAudio(link) {
+    try {
+      return (await (await fetch('/api/findstream?url=' + encodeURIComponent(link))).json()).url;
+    } catch { return ''; }
+  }
+
+  async function connect() {
+    const station = current;
+    // las favoritas se guardan sin dirección fija: vale la última encontrada
+    let url = station.page ? found[station.id] : station.url;
+    clearTimeout(watchdog);
+    proxied = false;
+    audio.removeAttribute('src');
+    if (!url && station.page) {
+      audio.load();
+      state('Buscando el audio…');
+      url = await findAudio(station.page);
+      if (current !== station) return;
+      if (!url) return state('No encontré el audio. Toca aquí para abrir su página.');
+      found[station.id] = url;
+      store.set('berex.radio.found', found);
+    }
+    start(url);
+  }
+
+  function start(url) {
     state('Conectando…');
-    audio.src = current.url; // en vivo: siempre desde el momento actual
+    audio.src = url; // en vivo: siempre desde el momento actual
     audio.play().catch(() => { /* el error se muestra en la barra */ });
+    clearTimeout(watchdog);
+    watchdog = setTimeout(failed, 12000); // hay señales que se quedan calladas sin dar error
+  }
+
+  function failed() {
+    clearTimeout(watchdog);
+    if (!current || !audio.getAttribute('src')) return;
+    if (!proxied) { // segundo intento: la app abre la señal como un reproductor de radio
+      proxied = true;
+      const url = current.page ? found[current.id] : current.url;
+      return start('/api/radio?url=' + encodeURIComponent(url));
+    }
+    audio.removeAttribute('src');
+    audio.load();
+    if (mark(current.id, false)) render();
+    if (!current.page) return state('Esta emisora no está transmitiendo. Prueba otra.');
+    delete found[current.id]; // la próxima vez se vuelve a buscar
+    store.set('berex.radio.found', found);
+    state('No responde. Toca aquí para abrir su página.');
   }
 
   function play(station) {
@@ -143,7 +223,63 @@
     play(list[at < 0 ? 0 : (at + move + list.length) % list.length]);
   }
 
+  function remove(station) {
+    mine = mine.filter(s => s.id !== station.id);
+    favorites = favorites.filter(s => s.id !== station.id);
+    store.set('berex.radio.mine', mine);
+    store.set('berex.radio.fav', favorites);
+    if (current?.id === station.id) close(); else render();
+  }
+
+  async function add(event) {
+    event.preventDefault();
+    const name = $('#radioNewName').value.trim(), city = $('#radioNewCity').value.trim();
+    let link = $('#radioNewUrl').value.trim();
+    if (!link) return;
+    if (!/^https?:\/\//i.test(link)) link = 'https://' + link;
+    $('#radioSave').disabled = true;
+    $('#radioNewNote').textContent = 'Buscando el audio…';
+    const url = await findAudio(link);
+    $('#radioSave').disabled = false;
+    if (!$('#radioDialog').open) return;
+    if (!url) {
+      $('#radioNewNote').textContent = 'No encontré el audio en ese enlace. Pide a la radio su “enlace de transmisión en vivo”.';
+      return;
+    }
+    const station = { id: 'mia-' + Date.now(), name: name || 'Mi emisora', url, logo: '', state: city, region: $('#radioNewRegion').value, own: true };
+    mine = [station, ...mine];
+    store.set('berex.radio.mine', mine);
+    $('#radioDialog').close();
+    render();
+    play(station);
+  }
+
+  async function check() {
+    if (checking) { checking = false; return; }
+    const list = visible().filter(s => s.page ? found[s.id] : s.url);
+    checking = true;
+    $('#radioCheck span').textContent = 'Detener';
+    let next = 0, done = 0, fine = 0;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (checking && next < list.length) {
+        const station = list[next++];
+        try {
+          const url = station.page ? found[station.id] : station.url;
+          const { ok } = await (await fetch('/api/radiocheck?url=' + encodeURIComponent(url))).json();
+          mark(station.id, ok);
+          if (ok) fine++;
+        } catch { /* sin respuesta de la app: no se marca */ }
+        $('#radioStatus').textContent = `Comprobando ${++done} de ${list.length}…`;
+      }
+    }));
+    checking = false;
+    $('#radioCheck span').textContent = 'Comprobar cuáles funcionan';
+    render();
+    $('#radioStatus').textContent = `${fine} con señal y ${done - fine} sin señal (al final de la lista)`;
+  }
+
   function close() {
+    clearTimeout(watchdog);
     current = null;
     audio.pause();
     audio.removeAttribute('src');
@@ -159,10 +295,21 @@
     return before.apply(this, args);
   };
 
-  audio.onplaying = () => { state('En vivo'); paintBar(); };
+  audio.onplaying = () => {
+    clearTimeout(watchdog);
+    state('En vivo');
+    paintBar();
+    if (current && mark(current.id, true)) render();
+  };
   audio.onwaiting = () => state('Conectando…');
-  audio.onpause = () => { state('En pausa'); paintBar(); };
-  audio.onerror = () => { if (audio.getAttribute('src')) state('Esta emisora no responde. Prueba otra.'); };
+  audio.onpause = () => {
+    if (!audio.getAttribute('src')) return;
+    clearTimeout(watchdog);
+    state('En pausa');
+    paintBar();
+  };
+  audio.onerror = () => { if (audio.getAttribute('src')) failed(); };
+  $('.radio-info').onclick = () => { if (current?.page && $('#radioState').textContent.includes('Toca aquí')) location.href = current.page; };
 
   $('#radioPlay').onclick = () => { if (audio.paused) play(current); else audio.pause(); };
   $('#radioPrev').onclick = () => step(-1);
@@ -176,6 +323,10 @@
   };
   $('#radioSearch').oninput = render;
   $('#radioRetry').onclick = load;
+  $('#radioCheck').onclick = check;
+  $('#radioAdd').onclick = () => { $('#radioForm').reset(); $('#radioNewNote').textContent = ''; $('#radioSave').disabled = false; $('#radioDialog').showModal(); };
+  $('#radioCancel').onclick = () => $('#radioDialog').close();
+  $('#radioForm').onsubmit = add;
   for (const chip of $$('#radioChips button')) chip.onclick = () => {
     filter = chip.dataset.region;
     $$('#radioChips button').forEach(c => c.setAttribute('aria-pressed', String(c === chip)));

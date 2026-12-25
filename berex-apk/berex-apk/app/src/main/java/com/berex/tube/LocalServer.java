@@ -25,6 +25,8 @@ public final class LocalServer {
     private final String token;
     private final ExecutorService pool = Executors.newCachedThreadPool();
     private final Semaphore downloads = new Semaphore(2, true);
+    private final Semaphore logos = new Semaphore(6, true);
+    private final Map<String, byte[]> images = new ConcurrentHashMap<>();
     private final Map<String, Cached> pages = new ConcurrentHashMap<>();
     private final Map<String, Stream> streams = new ConcurrentHashMap<>();
     private final Map<String, String> tokens = new ConcurrentHashMap<>();
@@ -139,6 +141,10 @@ public final class LocalServer {
                 case "/api/prepare": prepare(r, out); break;
                 case "/api/stream": stream(r, out); break;
                 case "/api/tracks": tracks(r, out); break;
+                case "/api/findstream": json(out, 200, new JSONObject().put("url", RadioFinder.find(r.query.getOrDefault("url", "")))); break;
+                case "/api/radio": radio(r, out); break;
+                case "/api/radiocheck": radioCheck(r, out); break;
+                case "/api/logo": logo(r, out); break;
                 case "/api/how": json(out, 200, new JSONObject().put("how", how.getOrDefault(r.query.getOrDefault("id", ""), ""))); break;
                 case "/api/download": download(r, out, s); break;
                 case "/api/mix": mix(r, out); break;
@@ -525,6 +531,51 @@ public final class LocalServer {
                     .put("videoType", str(source, "video_type")).put("audioType", str(source, "audio_type"));
         } catch (Exception ignored) { /* /api/stream dará el error */ }
         json(out, 200, answer);
+    }
+
+    /* ---------- radios ---------- */
+    private void radio(Request r, OutputStream out) throws Exception {
+        HttpURLConnection c = StationNet.audio(r.query.getOrDefault("url", ""));
+        if (c == null) { text(out, 502, ""); return; }
+        try {
+            if (StationNet.isHls(c)) { // lista de tramos: la abre el propio reproductor
+                head(out, 302, null, 0, "Location: " + c.getURL());
+                return;
+            }
+            String type = c.getContentType();
+            head(out, 200, type == null || type.startsWith("application/octet") ? "audio/mpeg" : type, -1);
+            try (InputStream in = c.getInputStream()) { // en vivo: se entrega según llega
+                byte[] buffer = new byte[8 * 1024];
+                for (int n; (n = in.read(buffer)) >= 0; ) {
+                    out.write(buffer, 0, n);
+                    out.flush();
+                }
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private void radioCheck(Request r, OutputStream out) throws Exception {
+        HttpURLConnection c = StationNet.audio(r.query.getOrDefault("url", ""));
+        if (c != null) c.disconnect();
+        json(out, 200, new JSONObject().put("ok", c != null));
+    }
+
+    private void logo(Request r, OutputStream out) throws Exception {
+        String icon = r.query.getOrDefault("u", ""), page = r.query.getOrDefault("page", ""), key = icon + "|" + page;
+        byte[] data = images.get(key);
+        if (data == null) {
+            logos.acquire();
+            try { data = StationNet.logo(icon, page); } finally { logos.release(); }
+            if (data == null) data = new byte[0];
+            if (images.size() > 300) images.clear();
+            images.put(key, data);
+        }
+        String type = StationNet.imageType(data);
+        if (type == null) { text(out, 404, ""); return; }
+        head(out, 200, type, data.length);
+        out.write(data);
     }
 
     private static final long CHUNK = 1024 * 1024; // pedidos pequeños, como los del propio YouTube

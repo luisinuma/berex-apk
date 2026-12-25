@@ -365,3 +365,9 @@ a.btn.ghost { color: var(--text); }
 #radioFav[aria-pressed="true"] .ic { fill: currentColor; }
 body.has-radio main { padding-bottom: 180px; }
 body.mixing .radio-bar { display: none; }
+#radioAdd { margin-top: 8px; }
+.radio-grid li { position: relative; }
+.radio-grid .radio-del { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; padding: 0; border-radius: 99px; background: var(--red); color: #fff; font-size: 1rem; line-height: 1; z-index: 1; }
+#radioForm label { display: block; margin-bottom: 10px; font-size: .85rem; }
+#radioCheck { margin-bottom: 10px; }
+.radio-grid button.dead { opacity: .45; }
