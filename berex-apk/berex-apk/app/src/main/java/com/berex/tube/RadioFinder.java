@@ -33,6 +33,23 @@ final class RadioFinder {
         return search.endless != null ? search.endless : search.finite != null ? search.finite : "";
     }
 
+    private static final Pattern FILES = Pattern.compile("(?i)\\.(js|css|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|json|html?|php|mp4|ts)$");
+    private static final Pattern SIGNAL = Pattern.compile("(?i)(/;|/(stream|live|listen|radio)\\b|\\.(m3u8|aac|mp3|ogg)$)");
+
+    /** ¿Esta petición de una página puede ser su señal de radio? */
+    static boolean looksLikeStream(String address, boolean mediaRequest) {
+        try {
+            URL url = new URL(address);
+            if (!url.getProtocol().startsWith("http") || "127.0.0.1".equals(url.getHost())) return false;
+            String path = url.getPath();
+            if (FILES.matcher(path).find()) return false;
+            boolean ownPort = url.getPort() > 0 && url.getPort() != 80 && url.getPort() != 443;
+            return mediaRequest || ownPort || url.getHost().startsWith("stream") || SIGNAL.matcher(path).find();
+        } catch (MalformedURLException e) {
+            return false;
+        }
+    }
+
     private void visit(String address, int depth) {
         if (endless != null || depth > 2 || seen.size() > 25 || System.currentTimeMillis() > deadline) return;
         if (!address.matches("(?i)https?://.+") || !seen.add(address)) return;

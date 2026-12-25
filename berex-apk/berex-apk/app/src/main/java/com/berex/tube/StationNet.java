@@ -47,6 +47,16 @@ final class StationNet {
         return c;
     }
 
+    /** Señal continua (no un archivo suelto como un anuncio o un aviso sonoro). */
+    static boolean live(String address) {
+        HttpURLConnection c = audio(address);
+        if (c == null) return false;
+        String type = type(c);
+        boolean ok = isHls(c) || c.getContentLengthLong() < 0 && (type.startsWith("audio/") || type.contains("ogg"));
+        c.disconnect();
+        return ok;
+    }
+
     private static HttpURLConnection attempt(String address, int depth) {
         if (depth > 2) return null;
         HttpURLConnection c = null;

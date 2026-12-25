@@ -55,6 +55,34 @@
   let mine = store.get('berex.radio.mine', []); // las que agrega el usuario
   let filter = 'all', current = null, loading = false, loaded = false;
   let watchdog = 0, proxied = false, checking = false;
+  let inPage = false, captured = false; // suena desde la página de la emisora / ya se intentó sacar su audio
+  const app = window.Android?.openStation ? window.Android : null; // solo en el celular
+
+  function openPage(findIt) {
+    clearTimeout(watchdog);
+    audio.removeAttribute('src');
+    audio.load();
+    inPage = true;
+    app.openStation(current.page, current.name, findIt);
+    state('En su página. Toca aquí para verla.');
+    paintBar();
+  }
+
+  function leavePage() {
+    if (inPage) app.closeStation();
+    inPage = false;
+  }
+
+  window.berexStation = url => {
+    inPage = false;
+    if (!current?.page) return;
+    if (!url) return state('Detenida. Toca ▶ para volver a escuchar.');
+    captured = true;
+    found[current.id] = url;
+    store.set('berex.radio.found', found);
+    proxied = false;
+    start(url);
+  };
 
   let dead = new Set(store.get('berex.radio.dead', [])); // no respondieron la última vez
   function mark(id, ok) {
@@ -169,7 +197,7 @@
       state('Buscando el audio…');
       url = await findAudio(station.page);
       if (current !== station) return;
-      if (!url) return state('No encontré el audio. Toca aquí para abrir su página.');
+      if (!url) return app ? openPage(true) : state('No encontré el audio. Toca aquí para abrir su página.');
       found[station.id] = url;
       store.set('berex.radio.found', found);
     }
@@ -198,6 +226,8 @@
     if (!current.page) return state('Esta emisora no está transmitiendo. Prueba otra.');
     delete found[current.id]; // la próxima vez se vuelve a buscar
     store.set('berex.radio.found', found);
+    // se busca dentro de su página; si esa dirección tampoco abre, se escucha desde la página
+    if (app) return openPage(!captured);
     state('No responde. Toca aquí para abrir su página.');
   }
 
@@ -205,6 +235,8 @@
     window.DJ?.pause();
     window.Mixer?.pause();
     if ($('#playerModal').open) $('#playerModal').close();
+    leavePage();
+    captured = false;
     current = station;
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: station.name, artist: 'Radio en vivo' });
@@ -280,6 +312,7 @@
 
   function close() {
     clearTimeout(watchdog);
+    leavePage();
     current = null;
     audio.pause();
     audio.removeAttribute('src');
@@ -291,7 +324,7 @@
   // Si empieza otro video o canción, la radio se detiene.
   const before = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...args) {
-    if (this !== audio && !this.muted && current) audio.pause();
+    if (this !== audio && !this.muted && current) { audio.pause(); leavePage(); }
     return before.apply(this, args);
   };
 
@@ -309,9 +342,15 @@
     paintBar();
   };
   audio.onerror = () => { if (audio.getAttribute('src')) failed(); };
-  $('.radio-info').onclick = () => { if (current?.page && $('#radioState').textContent.includes('Toca aquí')) location.href = current.page; };
+  $('.radio-info').onclick = () => {
+    if (inPage) app.showStation();
+    else if (current?.page && $('#radioState').textContent.includes('Toca aquí')) location.href = current.page;
+  };
 
-  $('#radioPlay').onclick = () => { if (audio.paused) play(current); else audio.pause(); };
+  $('#radioPlay').onclick = () => {
+    if (inPage) app.showStation();
+    else if (audio.paused) play(current); else audio.pause();
+  };
   $('#radioPrev').onclick = () => step(-1);
   $('#radioNext').onclick = () => step(1);
   $('#radioClose').onclick = close;

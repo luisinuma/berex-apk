@@ -61,9 +61,10 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback fullCallback;
     private volatile boolean videoPlaying;
     private boolean stopped;
+    private PageRadio pageRadio;
 
     /** Para el WebView la pantalla sigue "visible": así no corta la música al apagarse. */
-    private static class BackgroundWebView extends WebView {
+    static class BackgroundWebView extends WebView {
         BackgroundWebView(Context context) { super(context); }
         @Override protected void onWindowVisibilityChanged(int visibility) {
             super.onWindowVisibilityChanged(View.VISIBLE);
@@ -76,6 +77,10 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         web.setBackgroundColor(0xFF07090D);
         setContentView(web);
+        pageRadio = new PageRadio(this, new PageRadio.Listener() {
+            @Override public void found(String url) { station(url); }
+            @Override public void closed() { station(""); }
+        });
 
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -109,7 +114,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void station(String url) {
+        web.evaluateJavascript("window.berexStation && berexStation(" + JSONObject.quote(url) + ")", null);
+    }
+
     private void command(String name) {
+        // la radio que suena desde su página solo se puede detener cerrándola
+        if ("pause".equals(name)) runOnUiThread(() -> {
+            if (pageRadio.active()) { pageRadio.stop(); station(""); }
+        });
         runOnUiThread(() -> web.evaluateJavascript("window.berexMedia && berexMedia(" + JSONObject.quote(name) + ")", null));
     }
 
@@ -150,6 +163,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         KeepAliveService.commands = null;
+        if (pageRadio != null) pageRadio.stop();
         stopService(new Intent(this, KeepAliveService.class));
         if (server != null) server.stop();
         web.destroy();
@@ -177,6 +191,10 @@ public class MainActivity extends Activity {
 
     /* ---------- botón atrás: vuelve dentro de la app y no corta la música ---------- */
     @Override public void onBackPressed() {
+        if (pageRadio.showing()) {
+            pageRadio.hide(); // la radio sigue sonando
+            return;
+        }
         if (fullView != null) {
             web.evaluateJavascript("window.berexBack && berexBack()", null);
             leaveFullScreen();
@@ -293,6 +311,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void media(boolean playing, String title, boolean video) {
             videoPlaying = playing && video;
             KeepAliveService.update(playing, title);
+        }
+
+        @JavascriptInterface public void openStation(String address, String name, boolean findAudio) {
+            runOnUiThread(() -> pageRadio.open(address, name, findAudio));
+        }
+
+        @JavascriptInterface public void showStation() {
+            runOnUiThread(pageRadio::show);
+        }
+
+        @JavascriptInterface public void closeStation() {
+            runOnUiThread(pageRadio::stop);
         }
 
         @JavascriptInterface public void floatVideo() {
