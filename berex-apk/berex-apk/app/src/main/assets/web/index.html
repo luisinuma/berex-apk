@@ -268,9 +268,13 @@
     </section>
     <!-- CINE -->
     <section id="view-cine" class="view" hidden>
-      <h2>Cine y series</h2>
+      <div class="cine-top"><h2>BEREX <b>CINE</b></h2>
+        <input id="cineSearch" type="search" placeholder="Buscar título" aria-label="Buscar película o serie"></div>
       <div id="cineChips" class="radio-chips">
         <button type="button" data-genre="all" aria-pressed="true">Inicio</button>
+        <button type="button" data-genre="movies" aria-pressed="false">Películas</button>
+        <button type="button" data-genre="series" aria-pressed="false">Series</button>
+        <button type="button" data-genre="mine" aria-pressed="false">Mi lista</button>
         <button type="button" data-genre="terror" aria-pressed="false">Terror</button>
         <button type="button" data-genre="accion" aria-pressed="false">Acción</button>
         <button type="button" data-genre="comedia" aria-pressed="false">Comedia</button>
@@ -278,20 +282,23 @@
         <button type="button" data-genre="ficcion" aria-pressed="false">Ciencia ficción</button>
         <button type="button" data-genre="oeste" aria-pressed="false">Oeste</button>
         <button type="button" data-genre="animacion" aria-pressed="false">Animación</button>
-        <button type="button" data-genre="series" aria-pressed="false">Series</button>
       </div>
       <div id="cineHero">
         <span id="cineHeroArt"></span>
-        <div><small>ESTA SEMANA</small><strong id="cineHeroTitle"></strong><p id="cineHeroAbout" class="muted"></p>
-          <button id="cineHeroPlay" type="button" class="btn primary">Ver ahora</button></div>
+        <div class="hero-text"><small>DESTACADA</small><strong id="cineHeroTitle"></strong><p id="cineHeroAbout"></p>
+          <div class="hero-actions"><button id="cineHeroPlay" type="button">▶ Reproducir</button>
+            <button id="cineHeroList" type="button"></button></div></div>
       </div>
+      <p id="cineEmpty" class="empty" hidden></p>
       <div id="cineRows"></div>
-      <p class="muted">Clásicos de uso libre; la mayoría tiene audio o textos en inglés.</p>
-      <h3>Estrenos y películas en español (en sus plataformas oficiales)</h3>
+      <h3>Estrenos: en sus plataformas oficiales</h3>
       <div class="cine-links">
-        <a class="btn ghost" href="https://pluto.tv/" target="_blank" rel="noopener">Pluto TV</a>
-        <a class="btn ghost" href="https://vix.com/" target="_blank" rel="noopener">ViX</a>
-        <a class="btn ghost" href="https://watch.plex.tv/" target="_blank" rel="noopener">Plex</a>
+        <a class="btn ghost" href="https://www.netflix.com/" target="_blank" rel="noopener">Netflix</a>
+        <a class="btn ghost" href="https://www.primevideo.com/" target="_blank" rel="noopener">Prime Video</a>
+        <a class="btn ghost" href="https://www.disneyplus.com/" target="_blank" rel="noopener">Disney+</a>
+        <a class="btn ghost" data-inside href="https://vix.com/" target="_blank" rel="noopener">ViX</a>
+        <a class="btn ghost" data-inside href="https://pluto.tv/" target="_blank" rel="noopener">Pluto TV</a>
+        <a class="btn ghost" data-inside href="https://watch.plex.tv/" target="_blank" rel="noopener">Plex</a>
       </div>
     </section>
 
@@ -355,7 +362,9 @@
     <h2 id="cineTitle"></h2>
     <p id="cineAbout" class="muted"></p>
     <button id="cineFull" type="button" class="btn primary block">Pantalla completa</button>
+    <button id="cineListBtn" type="button" class="btn ghost block"></button>
     <button id="cineClose" type="button" class="btn ghost block">Cerrar</button>
+    <div id="cineSimilar"></div>
   </dialog>
 
   <dialog id="statusDialog" class="sheet" aria-label="Estado">

@@ -1,6 +1,6 @@
 'use strict';
-// Cine: plataforma propia con películas y series de dominio público. Los videos son archivos de
-// Internet Archive que se reproducen aquí dentro, en el reproductor de Cine.
+// BEREX CINE: catálogo propio con reproductor. Reúne películas y series de dominio público
+// (archivos de Internet Archive) y las que el dueño de la app agrega en su catalogo.json.
 (() => {
   const GENRES = [['terror', 'Terror'], ['accion', 'Acción y suspenso'], ['comedia', 'Comedia'], ['drama', 'Drama'],
     ['ficcion', 'Ciencia ficción'], ['oeste', 'Oeste'], ['animacion', 'Animación'], ['series', 'Series']];
@@ -45,9 +45,30 @@
     min: seconds || 2400, episode: genre === 'series'
   }));
 
+  // Películas propias o con permiso: se editan en GitHub y aparecen sin reinstalar la app.
+  const CATALOG = 'https://raw.githubusercontent.com/luisinuma/berex-apk/main/berex-apk/catalogo.json';
+  const web = address => /^https?:\/\//i.test(address || '') ? address : '';
+  const fromCatalog = list => (Array.isArray(list) ? list : []).filter(i => i && i.titulo && web(i.video)).map(i => {
+    const genre = GENRES.some(([id]) => id === i.genero) ? i.genero : 'otros';
+    return { genre, title: String(i.titulo), year: i.anio || '', about: String(i.descripcion || ''), video: i.video,
+      cover: web(i.portada), key: 'propia ' + i.video, own: true, episode: genre === 'series' };
+  });
+  let own = fromCatalog(store.get('berex.cine.catalog', []));
+  const everything = () => [...own, ...FILMS];
+  async function loadCatalog() {
+    try {
+      const list = await (await fetch(CATALOG, { cache: 'no-store', signal: AbortSignal.timeout(10000) })).json();
+      store.set('berex.cine.catalog', list);
+      own = fromCatalog(list);
+      render();
+    } catch { /* queda la última lista guardada */ }
+  }
+
   const art = store.get('berex.cine.art', {});      // portada: identificador en el archivo
   const files = store.get('berex.cine.files', {});  // video ya encontrado
-  let seen = store.get('berex.cine.seen', {});      // minuto donde quedó cada película
+  let seen = store.get('berex.cine.seen', {});      // [segundo, duración] donde quedó cada película
+  let mine = store.get('berex.cine.list', []);      // "Mi lista"
+  let words = '';
   let genre = 'all', current = null, choices = [], turn = 0;
 
   // Cada semana cambian la portada y el orden.
@@ -110,7 +131,7 @@
     workers--;
   }
   function wantArt(film) {
-    if (art[film.key] || waiting.includes(film)) return;
+    if (film.own || art[film.key] || waiting.includes(film)) return;
     waiting.push(film);
     if (workers < 3) { workers++; work(); }
   }
@@ -120,36 +141,72 @@
     const box = el('span', { className: 'poster' }, el('b', { textContent: film.title }));
     box.dataset.film = film.key;
     box.style.setProperty('--hue', [...film.title].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7));
+    if (film.cover) box.append(el('img', { src: film.cover, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onerror() { this.remove(); } }));
     return box;
   }
 
-  const card = film => el('li', {}, el('button', { type: 'button', ariaLabel: film.title, onclick: () => open(film) },
-    poster(film), el('span', { className: 'poster-title', textContent: film.title }), el('small', { textContent: String(film.year) })));
+  const progress = film => {
+    const [at, total] = [].concat(seen[film.key] || []);
+    if (!total) return null;
+    const bar = el('span', { className: 'progress' }, el('i'));
+    bar.firstChild.style.width = Math.min(100, at / total * 100) + '%';
+    return bar;
+  };
 
-  const row = (name, list) => list.length
-    ? el('section', {}, el('h3', { textContent: name }), el('ul', { className: genre === 'all' ? 'cine-row' : 'cine-wall' }, ...list.map(card)))
+  const card = (film, rank) => el('li', { className: rank ? 'ranked' : '' },
+    rank ? el('span', { className: 'rank', textContent: rank }) : null,
+    el('button', { type: 'button', ariaLabel: film.title, onclick: () => open(film) },
+      poster(film), progress(film), el('span', { className: 'poster-title', textContent: film.title })));
+
+  const row = (name, list, wall = false, ranked = false) => list.length
+    ? el('section', {}, el('h3', { textContent: name }),
+      el('ul', { className: wall ? 'cine-wall' : 'cine-row' }, ...list.map((film, i) => card(film, ranked ? i + 1 : 0))))
     : null;
 
+  const inList = film => mine.includes(film.key);
+  function toggleList(film) {
+    mine = inList(film) ? mine.filter(k => k !== film.key) : [film.key, ...mine];
+    store.set('berex.cine.list', mine);
+  }
+  const listLabel = film => inList(film) ? '✓ En mi lista' : '+ Mi lista';
+
   function render() {
-    const featured = rotate(FILMS.filter(f => !f.episode), week() * 7)[0];
-    $('#cineHero').hidden = genre !== 'all';
+    const all = everything();
+    const movies = all.filter(f => !f.episode), series = all.filter(f => f.episode);
+    const saved = mine.map(k => all.find(f => f.key === k)).filter(Boolean);
+    const searching = simple(words);
+    let rows = [];
+    const home = genre === 'all' && !searching;
+    if (searching) {
+      rows = [row('Resultados', all.filter(f => simple(`${f.title} ${f.original || ''} ${f.year}`).includes(searching)), true)];
+    } else if (genre === 'mine') {
+      rows = [row('Mi lista', saved, true)];
+    } else if (genre === 'movies') {
+      rows = [row('Todas las películas', movies, true)];
+    } else if (home) {
+      rows = [row('Seguir viendo', all.filter(f => seen[f.key])), row('Novedades', own), row('Mi lista', saved),
+        row('Top 10 de la semana', rotate(FILMS.filter(f => !f.episode), week() * 7 + 1).slice(0, 10), false, true)];
+      for (const [id, name] of GENRES) rows.push(row(name, id === 'series' ? series : rotate(all.filter(f => f.genre === id))));
+      rows.push(row('Más', all.filter(f => f.genre === 'otros')));
+    } else {
+      rows = [row(GENRES.find(([id]) => id === genre)?.[1] || '', all.filter(f => f.genre === genre), true)];
+    }
+    rows = rows.filter(Boolean);
+
+    const featured = own[0] || rotate(FILMS.filter(f => !f.episode), week() * 7)[0];
+    $('#cineHero').hidden = !home;
     $('#cineHeroArt').replaceChildren(poster(featured));
     $('#cineHeroTitle').textContent = featured.title;
-    $('#cineHeroAbout').textContent = `${featured.year} · ${featured.about}`;
+    $('#cineHeroAbout').textContent = [featured.year, featured.about].filter(Boolean).join(' · ');
     $('#cineHeroPlay').onclick = () => open(featured);
-    const rows = [];
-    if (genre === 'all') {
-      rows.push(row('Seguir viendo', FILMS.filter(f => seen[f.key])));
-      rows.push(row('Destacadas de la semana', rotate(FILMS.filter(f => !f.episode), week() * 7 + 1).slice(0, 8)));
-    }
-    for (const [id, name] of GENRES) {
-      if (genre === 'all' || genre === id) {
-        const list = FILMS.filter(f => f.genre === id);
-        rows.push(row(name, id === 'series' ? list : rotate(list)));
-      }
-    }
-    $('#cineRows').replaceChildren(...rows.filter(Boolean));
-    for (const film of new Set([featured, ...FILMS.filter(f => genre === 'all' || f.genre === genre)])) { wantArt(film); paintArt(film); }
+    $('#cineHeroList').textContent = listLabel(featured);
+    $('#cineHeroList').onclick = () => { toggleList(featured); render(); };
+
+    $('#cineRows').replaceChildren(...rows);
+    $('#cineEmpty').hidden = rows.length > 0;
+    $('#cineEmpty').textContent = searching ? 'No se encontró ese título.' : genre === 'mine' ? 'Tu lista está vacía. Abre un título y toca "+ Mi lista".' : 'Todavía no hay títulos aquí.';
+    const shown = new Set([...(home ? [featured] : []), ...all.filter(f => $$('#cineRows .poster').some(p => p.dataset.film === f.key))]);
+    for (const film of shown) { wantArt(film); paintArt(film); }
   }
 
   /* ---------- reproductor de Cine ---------- */
@@ -165,10 +222,17 @@
     turn = 0;
     $('#cineTitle').textContent = `${film.title} (${film.year})`;
     $('#cineAbout').textContent = film.about;
+    $('#cineListBtn').textContent = listLabel(film);
+    $('#cineListBtn').onclick = () => { toggleList(film); $('#cineListBtn').textContent = listLabel(film); };
+    const similar = everything().filter(f => f.genre === film.genre && f.key !== film.key);
+    $('#cineSimilar').replaceChildren(...[row(film.episode ? 'Más capítulos' : 'Títulos parecidos', similar)].filter(Boolean));
+    for (const other of similar) { wantArt(other); paintArt(other); }
+    $('#cineDialog').scrollTop = 0;
     video.removeAttribute('src');
     video.load();
     if (!$('#cineDialog').open) $('#cineDialog').showModal();
     note('Cargando…');
+    if (film.own) return start(film.video);
     if (files[film.key]) return start(files[film.key]);
     try {
       choices = await search(film);
@@ -199,7 +263,8 @@
       for (const [name, handler] of Object.entries(actions)) navigator.mediaSession.setActionHandler(name, handler);
     }
     video.src = url;
-    if (seen[current.key]) video.currentTime = seen[current.key];
+    const at = [].concat(seen[current.key] || [])[0];
+    if (at) video.currentTime = at;
     video.play().catch(() => { /* queda el botón de reproducir */ });
   }
 
@@ -212,6 +277,7 @@
   video.onerror = async () => {
     if (!current || !video.getAttribute('src')) return;
     const film = current;
+    if (film.own) return note('No se pudo abrir este video. Revisa su enlace en el catálogo.');
     delete files[film.key];
     store.set('berex.cine.files', files);
     if (!choices.length) {
@@ -225,10 +291,25 @@
     if (!current || Math.abs(video.currentTime - saved) < 5) return;
     saved = video.currentTime;
     const almostDone = video.duration && saved > video.duration * 0.95;
-    if (saved < 60 || almostDone) delete seen[current.key]; else seen[current.key] = Math.floor(saved);
+    if (saved < 60 || almostDone) delete seen[current.key]; else seen[current.key] = [Math.floor(saved), Math.floor(video.duration) || 0];
     store.set('berex.cine.seen', seen);
   };
 
+  video.onended = () => { // en las series sigue el siguiente capítulo
+    if (!current?.episode) return;
+    const chapters = everything().filter(f => f.genre === 'series');
+    const following = chapters[chapters.indexOf(chapters.find(f => f.key === current.key)) + 1];
+    if (following) open(following);
+  };
+  // en el celular las plataformas gratuitas se abren dentro de la app
+  for (const link of $$('.cine-links a[data-inside]')) link.addEventListener('click', event => {
+    if (!window.Android?.openPlatform) return;
+    event.preventDefault();
+    window.Radio?.close();
+    window.DJ?.pause();
+    window.Android.openPlatform(link.href, link.textContent);
+  });
+  $('#cineSearch').oninput = e => { words = e.target.value; render(); };
   $('#cineClose').onclick = () => $('#cineDialog').close();
   $('#cineFull').onclick = () => video.requestFullscreen?.().catch(() => {});
   $('#cineDialog').addEventListener('close', () => {
@@ -243,5 +324,5 @@
     $$('#cineChips button').forEach(c => c.setAttribute('aria-pressed', String(c === chip)));
     render();
   };
-  for (const button of $$('[data-go="cine"]')) button.addEventListener('click', render);
+  for (const button of $$('[data-go="cine"]')) button.addEventListener('click', () => { render(); loadCatalog(); });
 })();
