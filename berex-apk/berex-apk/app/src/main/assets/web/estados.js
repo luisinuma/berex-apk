@@ -26,7 +26,7 @@
     $('#statusConnect').hidden = data.connected;
     $('#statusTools').hidden = !data.connected;
     $('#statusNote').textContent = data.error || (!data.connected ? ''
-      : items.length ? `${items.length} estados` : 'No hay estados todavía. Ábrelos una vez en WhatsApp y vuelve aquí.');
+      : items.length ? `${items.length} estados` : 'Todavía no hay estados descargados en tu celular.');
     render();
   };
 

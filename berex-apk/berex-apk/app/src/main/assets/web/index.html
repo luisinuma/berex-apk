@@ -43,7 +43,6 @@
     <button data-go="home" data-icon="home"><span>Inicio</span></button>
     <button data-go="videos" data-icon="video"><span>YouTube sin anuncios</span></button>
     <button data-go="radio" data-icon="radio"><span>Radios del Perú</span></button>
-    <button data-go="cine" data-icon="film"><span>Cine y series</span></button>
     <button data-go="status" data-icon="status"><span>Estados de WhatsApp</span></button>
     <button data-go="dj" data-icon="headphones"><span>Auto DJ</span></button>
     <button data-go="batch" data-icon="layers"><span>Descarga por lotes</span></button>
@@ -155,9 +154,7 @@
       <details class="card guide"><summary><b class="g-youtube" data-icon="play"></b>YouTube<span>Cómo empezar</span></summary>
         <ol><li>Toca <b>Videos</b> y escribe el nombre del artista o del video.</li><li>Toca la imagen para verlo sin anuncios.</li><li>Toca <b>Descargar</b> y elige MP3 o MP4.</li></ol>
         <button type="button" class="btn ghost" data-go="videos">Ir a Videos</button></details>
-      <details class="card guide"><summary><b class="g-whatsapp" data-icon="phone"></b>WhatsApp Status<span>Cómo empezar</span></summary>
-        <ol><li>Mira el estado en WhatsApp.</li><li>Entra a <b>Estados</b> en esta app.</li></ol>
-        <button type="button" class="btn ghost" data-go="status">Ver mis estados</button></details>
+      <details class="card guide"><summary data-go="status"><b class="g-whatsapp" data-icon="phone"></b>WhatsApp Status<span>Ver estados</span></summary></details>
       <details class="card guide"><summary><b class="g-tiktok" data-icon="music"></b>TikTok<span>Cómo empezar</span></summary>
         <ol><li>En TikTok toca <b>Compartir › Copiar enlace</b>.</li><li>En Inicio toca <b>Pegar</b>.</li><li>Descarga. La opción sin marca de agua está en "Opciones avanzadas".</li></ol>
         <a class="btn ghost" href="https://www.tiktok.com/" target="_blank" rel="noopener">Abrir TikTok</a></details>
@@ -266,42 +263,6 @@
       <p id="historyEmpty" class="empty">No hay elementos que mostrar.</p>
       <button id="clearHistory" class="btn danger block">Borrar historial</button>
     </section>
-    <!-- CINE -->
-    <section id="view-cine" class="view" hidden>
-      <div class="cine-top"><h2>BEREX <b>CINE</b></h2>
-        <input id="cineSearch" type="search" placeholder="Buscar título" aria-label="Buscar película o serie"></div>
-      <div id="cineChips" class="radio-chips">
-        <button type="button" data-genre="all" aria-pressed="true">Inicio</button>
-        <button type="button" data-genre="movies" aria-pressed="false">Películas</button>
-        <button type="button" data-genre="series" aria-pressed="false">Series</button>
-        <button type="button" data-genre="mine" aria-pressed="false">Mi lista</button>
-        <button type="button" data-genre="terror" aria-pressed="false">Terror</button>
-        <button type="button" data-genre="accion" aria-pressed="false">Acción</button>
-        <button type="button" data-genre="comedia" aria-pressed="false">Comedia</button>
-        <button type="button" data-genre="drama" aria-pressed="false">Drama</button>
-        <button type="button" data-genre="ficcion" aria-pressed="false">Ciencia ficción</button>
-        <button type="button" data-genre="oeste" aria-pressed="false">Oeste</button>
-        <button type="button" data-genre="animacion" aria-pressed="false">Animación</button>
-      </div>
-      <div id="cineHero">
-        <span id="cineHeroArt"></span>
-        <div class="hero-text"><small>DESTACADA</small><strong id="cineHeroTitle"></strong><p id="cineHeroAbout"></p>
-          <div class="hero-actions"><button id="cineHeroPlay" type="button">▶ Reproducir</button>
-            <button id="cineHeroList" type="button"></button></div></div>
-      </div>
-      <p id="cineEmpty" class="empty" hidden></p>
-      <div id="cineRows"></div>
-      <h3>Estrenos: en sus plataformas oficiales</h3>
-      <div class="cine-links">
-        <a class="btn ghost" href="https://www.netflix.com/" target="_blank" rel="noopener">Netflix</a>
-        <a class="btn ghost" href="https://www.primevideo.com/" target="_blank" rel="noopener">Prime Video</a>
-        <a class="btn ghost" href="https://www.disneyplus.com/" target="_blank" rel="noopener">Disney+</a>
-        <a class="btn ghost" data-inside href="https://vix.com/" target="_blank" rel="noopener">ViX</a>
-        <a class="btn ghost" data-inside href="https://pluto.tv/" target="_blank" rel="noopener">Pluto TV</a>
-        <a class="btn ghost" data-inside href="https://watch.plex.tv/" target="_blank" rel="noopener">Plex</a>
-      </div>
-    </section>
-
     <!-- ESTADOS DE WHATSAPP -->
     <section id="view-status" class="view" hidden>
       <h2>Estados de WhatsApp</h2>
@@ -310,6 +271,7 @@
         <button id="statusAllow" type="button" class="btn primary block">Conectar WhatsApp</button>
         <button id="statusBusiness" type="button" class="btn ghost block">Conectar WhatsApp Business</button>
       </div>
+      <p class="muted">Verlos aquí <b>no avisa a nadie</b>. Si falta alguno, abre <b>Novedades</b> en WhatsApp <b>sin tocar ningún estado</b>, espera unos segundos y vuelve.</p>
       <p id="statusNote" class="muted" role="status"></p>
       <div id="statusTools" hidden>
         <div id="statusChips" class="radio-chips">
@@ -356,17 +318,6 @@
     </form>
   </dialog>
 
-  <dialog id="cineDialog" class="sheet" aria-labelledby="cineTitle">
-    <video id="cineVideo" controls playsinline></video>
-    <p id="cineStatus" class="muted" role="status"></p>
-    <h2 id="cineTitle"></h2>
-    <p id="cineAbout" class="muted"></p>
-    <button id="cineFull" type="button" class="btn primary block">Pantalla completa</button>
-    <button id="cineListBtn" type="button" class="btn ghost block"></button>
-    <button id="cineClose" type="button" class="btn ghost block">Cerrar</button>
-    <div id="cineSimilar"></div>
-  </dialog>
-
   <dialog id="statusDialog" class="sheet" aria-label="Estado">
     <div id="statusView"></div>
     <p class="muted">Pide permiso a su autor antes de compartirlo.</p>
@@ -388,9 +339,9 @@
     <button data-go="home" class="active" data-icon="home"><span>Inicio</span></button>
     <button data-go="videos" data-icon="video"><span>Videos</span></button>
     <button data-go="radio" data-icon="radio"><span>Radios</span></button>
-    <button data-go="cine" data-icon="film"><span>Cine</span></button>
     <button data-go="status" data-icon="status"><span>Estados</span></button>
     <button data-go="dj" data-icon="headphones"><span>Auto DJ</span></button>
+    <button data-go="batch" data-icon="layers"><span>Lotes</span></button>
     <button data-go="downloads" data-icon="download"><span>Descargas</span><i id="badge" hidden>0</i></button>
   </nav>
 
@@ -460,7 +411,6 @@
   <script src="mixer.js" defer></script>
   <script src="fx.js" defer></script>
   <script src="radio.js" defer></script>
-  <script src="cine.js" defer></script>
   <script src="estados.js" defer></script>
   <script src="android.js" defer></script>
 </body>

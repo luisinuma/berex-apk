@@ -372,45 +372,9 @@ body.mixing .radio-bar { display: none; }
 #radioCheck { margin-bottom: 10px; }
 .radio-grid button.dead { opacity: .45; }
 
-/* cine y estados */
-#view-cine h3 { font-size: .95rem; margin: 18px 0 8px; }
+/* estados de WhatsApp y fichas de radio */
 .status-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .status-grid li { min-width: 0; }
-#view-cine, #cineDialog { --card: #16161c; --raised: #24242c; --line: #34343e; --muted: #a9a9b4; --text: #fff; color: #fff; }
-body:has(#view-cine:not([hidden])) { background: #09090d; }
-#cineDialog { background: #101015; }
-.cine-top { display: flex; align-items: center; gap: 12px; }
-.cine-top h2 { flex: none; margin: 0; letter-spacing: .04em; }
-.cine-top h2 b { color: var(--gold); }
-.cine-top input { flex: 1; min-width: 0; margin: 0; }
-.cine-row, .cine-wall { list-style: none; margin: 0; padding: 0; gap: 8px; }
-.cine-row { display: flex; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 4px; }
-.cine-row li { flex: none; width: 108px; scroll-snap-align: start; }
-.cine-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
-.cine-wall li { min-width: 0; }
-#view-cine li button, #cineDialog li button { width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; display: flex; flex-direction: column; gap: 4px; }
-.cine-row li.ranked { width: 146px; display: flex; align-items: flex-end; }
-.ranked .rank { flex: none; width: 38px; font-size: 3.4rem; font-weight: 800; line-height: 1; color: #09090d; -webkit-text-stroke: 2px var(--gold); text-align: right; margin-right: -4px; }
-.poster { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; padding: 8px; box-sizing: border-box; text-align: center; color: #fff; background: linear-gradient(160deg, hsl(var(--hue, 200) 55% 34%), hsl(calc(var(--hue, 200) + 40) 60% 12%)); }
-.poster b { font-size: .8rem; line-height: 1.25; }
-.poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.poster-title { font-size: .72rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.progress { display: block; height: 3px; border-radius: 9px; background: #444; }
-.progress i { display: block; height: 100%; border-radius: 9px; background: var(--gold); }
-#cineHero { position: relative; margin-top: 10px; border-radius: 12px; overflow: hidden; }
-#cineHero[hidden] { display: none; }
-#cineHeroArt { display: block; }
-#cineHeroArt .poster { aspect-ratio: 4 / 5; max-height: 62vh; border-radius: 0; }
-#cineHeroArt .poster b { display: none; }
-.hero-text { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 14px 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; background: linear-gradient(transparent, rgba(9, 9, 13, .92) 45%, #09090d); }
-.hero-text small { color: var(--gold); font-weight: 800; letter-spacing: .2em; font-size: .68rem; }
-.hero-text strong { font-size: 1.6rem; line-height: 1.15; }
-.hero-text p { margin: 0; font-size: .8rem; color: #ccc; }
-.hero-actions { display: flex; gap: 8px; margin-top: 4px; }
-.hero-actions button { padding: 9px 18px; border-radius: 6px; border: 0; font-weight: 700; background: rgba(120, 120, 135, .5); color: #fff; }
-.hero-actions #cineHeroPlay { background: #fff; color: #000; }
-#cineVideo { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; }
-.cine-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .status-grid { grid-template-columns: repeat(3, 1fr); margin-top: 8px; }
 .status-grid button { position: relative; width: 100%; aspect-ratio: 9 / 14; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--raised); }
 .status-grid img, .status-grid video { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }

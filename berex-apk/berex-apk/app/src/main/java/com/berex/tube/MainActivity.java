@@ -63,7 +63,6 @@ public class MainActivity extends Activity {
     private boolean stopped;
     private PageRadio pageRadio;
     private Statuses statuses;
-    private Platform platform;
 
     /** Para el WebView la pantalla sigue "visible": así no corta la música al apagarse. */
     static class BackgroundWebView extends WebView {
@@ -91,7 +90,6 @@ public class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         statuses = new Statuses(this);
-        platform = new Platform(this);
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Chrome());
@@ -168,7 +166,6 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         KeepAliveService.commands = null;
         if (pageRadio != null) pageRadio.stop();
-        if (platform != null) platform.close();
         stopService(new Intent(this, KeepAliveService.class));
         if (server != null) server.stop();
         web.destroy();
@@ -196,7 +193,6 @@ public class MainActivity extends Activity {
 
     /* ---------- botón atrás: vuelve dentro de la app y no corta la música ---------- */
     @Override public void onBackPressed() {
-        if (platform.back()) return;
         if (pageRadio.showing()) {
             pageRadio.hide(); // la radio sigue sonando
             return;
@@ -366,10 +362,6 @@ public class MainActivity extends Activity {
                     Toast.makeText(MainActivity.this, "Este celular no permite elegir carpetas.", Toast.LENGTH_LONG).show();
                 }
             });
-        }
-
-        @JavascriptInterface public void openPlatform(String address, String name) {
-            runOnUiThread(() -> platform.open(address, name));
         }
 
         @JavascriptInterface public void floatVideo() {
