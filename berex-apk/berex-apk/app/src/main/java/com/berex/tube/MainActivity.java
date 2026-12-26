@@ -17,6 +17,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.speech.RecognizerIntent;
 import android.util.Base64;
 import android.util.Rational;
 import android.view.View;
@@ -44,12 +45,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URLDecoder;
+import java.util.ArrayList;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
-    private static final int PICK_FILES = 1, ASK_MIC = 2, ASK_STORAGE = 3, PICK_STATUS = 4, PICK_STATUS_BUSINESS = 5, ASK_NOTIFY = 6;
+    private static final int PICK_FILES = 1, ASK_MIC = 2, ASK_STORAGE = 3, PICK_STATUS = 4, PICK_STATUS_BUSINESS = 5, ASK_NOTIFY = 6, HEAR = 7;
 
     private WebView web;
     private LocalServer server;
@@ -65,6 +67,8 @@ public class MainActivity extends Activity {
     private PageRadio pageRadio;
     private Statuses statuses;
     private Announcer announcer;
+    private boolean alarmPending;
+    private final Runnable alarmOver = () -> overLockScreen(false);
 
     /** Para el WebView la pantalla sigue "visible": así no corta la música al apagarse. */
     static class BackgroundWebView extends WebView {
@@ -110,6 +114,7 @@ public class MainActivity extends Activity {
         }
         CookieManager.getInstance().setCookie(base, "bk=" + token + "; Path=/; SameSite=Strict");
         readShare(getIntent());
+        readAlarm(getIntent());
         web.loadUrl(base + "/");
 
         watchUpdates();
@@ -203,6 +208,37 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         readShare(intent);
         sendShare();
+        readAlarm(intent);
+        sendAlarm();
+    }
+
+    /* ---------- despertador ---------- */
+    private void readAlarm(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(Alarm.EXTRA, false)) return;
+        intent.removeExtra(Alarm.EXTRA);
+        alarmPending = true;
+        overLockScreen(true);
+        web.removeCallbacks(alarmOver);
+        web.postDelayed(alarmOver, 10 * 60 * 1000L);
+    }
+
+    private void sendAlarm() {
+        if (!loaded || !alarmPending) return;
+        alarmPending = false;
+        String source = Alarm.saved(this).getString("source", "radio");
+        web.evaluateJavascript("window.berexAlarm && berexAlarm(" + JSONObject.quote(source) + ")", null);
+    }
+
+    /** Solo mientras suena el despertador la app se muestra sin desbloquear. */
+    private void overLockScreen(boolean on) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(on);
+            setTurnScreenOn(on);
+        } else {
+            int flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON;
+            if (on) getWindow().addFlags(flags);
+            else getWindow().clearFlags(flags);
+        }
     }
 
     /* ---------- botón atrás: vuelve dentro de la app y no corta la música ---------- */
@@ -242,6 +278,7 @@ public class MainActivity extends Activity {
         @Override public void onPageFinished(WebView view, String url) {
             loaded = true;
             sendShare();
+            sendAlarm();
         }
     }
 
@@ -291,6 +328,12 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request == HEAR) {
+            ArrayList<String> heard = result == RESULT_OK && data != null ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+            String first = heard == null || heard.isEmpty() ? "" : heard.get(0);
+            web.evaluateJavascript("window.berexHeard && berexHeard(" + JSONObject.quote(first) + ")", null);
+            return;
+        }
         if (request == PICK_STATUS || request == PICK_STATUS_BUSINESS) {
             if (result == RESULT_OK && data != null && data.getData() != null) {
                 sendStatuses(data.getData(), request == PICK_STATUS_BUSINESS);
@@ -341,6 +384,17 @@ public class MainActivity extends Activity {
 
     /* ---------- guardar en Descargas del celular ---------- */
     private class Bridge {
+        /** true si la conexión es de datos móviles (o un WiFi marcado como limitado). */
+        @JavascriptInterface public boolean mobileData() {
+            android.net.ConnectivityManager net = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            return net != null && net.isActiveNetworkMetered();
+        }
+
+        @JavascriptInterface public void share(String text) {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+            runOnUiThread(() -> startActivity(Intent.createChooser(send, "Compartir BEREX TUBE")));
+        }
+
         @JavascriptInterface public String clipboard() {
             ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
             ClipData clip = manager.getPrimaryClip();
@@ -386,8 +440,61 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** Abre el micrófono de Google; lo que se diga vuelve a la pantalla. */
+        @JavascriptInterface public void listen() {
+            runOnUiThread(() -> {
+                Intent ask = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-PE")
+                        .putExtra(RecognizerIntent.EXTRA_PROMPT, "Di tu orden");
+                try {
+                    startActivityForResult(ask, HEAR);
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "Este celular no tiene reconocimiento de voz.", Toast.LENGTH_LONG).show();
+                    web.evaluateJavascript("window.berexHeard && berexHeard('')", null);
+                }
+            });
+        }
+
+        @JavascriptInterface public String alarmState() {
+            return Alarm.state(MainActivity.this);
+        }
+
+        @JavascriptInterface public String alarmSet(int hour, int minute, String source) {
+            return Alarm.set(MainActivity.this, hour, minute, source);
+        }
+
+        @JavascriptInterface public void alarmOff() {
+            Alarm.off(MainActivity.this);
+        }
+
+        /** La app ya está sonando: se calla el tono. */
+        @JavascriptInterface public void alarmQuiet() {
+            Alarm.quiet(MainActivity.this);
+        }
+
+        /** No se pudo poner la radio: vuelve el tono. */
+        @JavascriptInterface public void alarmRing() {
+            Alarm.ring(MainActivity.this);
+        }
+
+        @JavascriptInterface public void alarmDone() {
+            Alarm.quiet(MainActivity.this);
+            runOnUiThread(() -> overLockScreen(false));
+        }
+
         @JavascriptInterface public void speak(String text, int id) {
             runOnUiThread(() -> announcer.speak(text, id));
+        }
+
+        /** La frase de un spot como archivo de audio; la pantalla le pone los efectos. */
+        @JavascriptInterface public void spotVoice(String text, double pitch, double speed, int id) {
+            String job = "00000000-0000-0000-0000-000000000058", name = "spot" + id + ".wav";
+            File folder = new File(new File(getCacheDir(), "downloads"), job);
+            folder.mkdirs();
+            runOnUiThread(() -> announcer.toFile(text, (float) pitch, (float) speed, new File(folder, name), id,
+                    (done, ok) -> runOnUiThread(() -> web.evaluateJavascript("window.berexSpotFile && berexSpotFile(" + done + ","
+                            + JSONObject.quote(ok ? "/files/" + job + "/" + name : "") + ")", null))));
         }
 
         @JavascriptInterface public void stopSpeaking() {

@@ -24,6 +24,7 @@ final class Updates {
     private static final String RELEASES = "https://github.com/luisinuma/berex-apk/releases/latest";
     static final String APK = RELEASES + "/download/BerexTube.apk";
     private static final int JOB = 57;
+    private static final String CHANNEL = "updates_sound";
 
     /** Número de la última versión publicada, o 0 si no se pudo saber. */
     static int latest() {
@@ -73,9 +74,14 @@ final class Updates {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (!manager.areNotificationsEnabled()) return; // se intentará de nuevo si las activa
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(new NotificationChannel("updates", "Actualizaciones", NotificationManager.IMPORTANCE_DEFAULT));
+            // Un canal creado no se puede cambiar: se estrena otro, que suena, vibra y aparece arriba.
+            manager.deleteNotificationChannel("updates");
+            NotificationChannel channel = new NotificationChannel(CHANNEL, "Nuevas versiones", NotificationManager.IMPORTANCE_HIGH);
+            channel.enableVibration(true); // el sonido es el de las notificaciones del celular
+            manager.createNotificationChannel(channel);
         }
-        Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(context, "updates") : new Notification.Builder(context);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(context, CHANNEL) : new Notification.Builder(context);
+        if (Build.VERSION.SDK_INT < 26) builder.setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE).setPriority(Notification.PRIORITY_HIGH);
         PendingIntent download = PendingIntent.getActivity(context, JOB, new Intent(Intent.ACTION_VIEW, Uri.parse(APK)), PendingIntent.FLAG_IMMUTABLE);
         manager.notify(JOB, builder.setContentTitle("Nueva versión de BEREX TUBE")
                 .setContentText("Toca para descargar la versión 1." + version)

@@ -60,11 +60,14 @@ public class YouTube {
     public JSONObject channel(String query) throws Exception { return search(query, "EgIQAg==", null).channel; }
 
     /** Dirección directa del video (MP4 con audio). Si no la consigue, explica por qué. */
-    public JSONObject stream(String id, Check check) throws Exception {
+    /** Calidad pedida: un solo archivo (respaldo), ahorro de datos o HD. */
+    static final int SINGLE = 0, SAVER = 1, HD = 2;
+
+    public JSONObject stream(String id, int quality, Check check) throws Exception {
         StringBuilder why = new StringBuilder();
         for (int attempt = 0; attempt < 2; attempt++) {
             try { // el mismo pedido que hoy usan NewPipe y yt-dlp: no exige verificación
-                return works(vision(id), check).put("client", "V");
+                return works(vision(id, quality), check).put("client", "V");
             } catch (Exception e) {
                 String problem = String.valueOf(e.getMessage());
                 if (attempt == 0 && problem.contains("403")) { visionVisitor = null; continue; } // otra identificación
@@ -76,7 +79,7 @@ public class YouTube {
             JSONObject vr = new JSONObject().put("clientName", "ANDROID_VR").put("clientVersion", VR_VERSION)
                     .put("deviceMake", "Oculus").put("deviceModel", "Quest 3").put("androidSdkVersion", 32)
                     .put("osName", "Android").put("osVersion", "12L").put("hl", "es");
-            return works(player(WEB_API, id, vr, VR_AGENT, "28", VR_VERSION), check).put("client", "A").put("skipped", why.toString());
+            return works(player(WEB_API, id, vr, VR_AGENT, "28", VR_VERSION, quality), check).put("client", "A").put("skipped", why.toString());
         } catch (Exception e) {
             why.append("; A: ").append(e.getMessage());
         }
@@ -84,7 +87,7 @@ public class YouTube {
             JSONObject phone = new JSONObject().put("clientName", "ANDROID").put("clientVersion", PHONE_VERSION)
                     .put("androidSdkVersion", 30).put("osName", "Android").put("osVersion", "11").put("hl", "es");
             return works(player(WEB_API, id, phone, "com.google.android.youtube/" + PHONE_VERSION + " (Linux; U; Android 11) gzip",
-                    "3", PHONE_VERSION), check).put("client", "B").put("skipped", why.toString());
+                    "3", PHONE_VERSION, quality), check).put("client", "B").put("skipped", why.toString());
         } catch (Exception e) {
             why.append("; B: ").append(e.getMessage());
         }
@@ -113,7 +116,7 @@ public class YouTube {
     }
 
     /** visionOS necesita un identificador de visitante propio; se pide una vez y se reutiliza. */
-    private JSONObject vision(String id) throws Exception {
+    private JSONObject vision(String id, int quality) throws Exception {
         for (int attempt = 0; ; attempt++) {
             if (visionVisitor == null) {
                 JSONObject body = new JSONObject().put("context", new JSONObject().put("client", visionClient()));
@@ -123,7 +126,7 @@ public class YouTube {
             try {
                 JSONObject client = visionClient();
                 if (visionVisitor != null) client.put("visitorData", visionVisitor);
-                return player(PHONE_API, id, client, VISION_AGENT, "101", "1.02");
+                return player(PHONE_API, id, client, VISION_AGENT, "101", "1.02", quality);
             } catch (Exception e) {
                 if (attempt > 0 || !"LOGIN_REQUIRED".equals(e.getMessage())) throw e;
                 visionVisitor = null; // caducó: se pide otro
@@ -131,7 +134,7 @@ public class YouTube {
         }
     }
 
-    private JSONObject player(String api, String id, JSONObject client, String agent, String name, String version) throws Exception {
+    private JSONObject player(String api, String id, JSONObject client, String agent, String name, String version, int quality) throws Exception {
         JSONObject body = new JSONObject().put("context", new JSONObject().put("client", client))
                 .put("videoId", id).put("contentCheckOk", true).put("racyCheckOk", true);
         String own = client.isNull("visitorData") ? (api.equals(PHONE_API) ? null : visitor) : client.optString("visitorData");
@@ -150,12 +153,20 @@ public class YouTube {
             else if (best == null && mime.startsWith("video/mp4") && mime.contains("mp4a")) best = f;
         }
         JSONObject headers = new JSONObject().put("User-Agent", agent);
-        if (best != null) return new JSONObject().put("url", best.optString("url")).put("http_headers", headers);
-        return split(streaming.optJSONArray("adaptiveFormats"), headers);
+        JSONObject whole = best == null ? null : new JSONObject().put("url", best.optString("url")).put("http_headers", headers);
+        if (whole != null && quality != HD) return whole; // el archivo único es de 360p
+        if (quality == SINGLE) throw new Exception("sin archivo único");
+        try {
+            JSONObject parts = split(streaming.optJSONArray("adaptiveFormats"), headers, quality == HD ? 1080 : 360);
+            return whole != null && parts.optInt("size") <= 360 ? whole : parts;
+        } catch (Exception e) {
+            if (whole != null) return whole;
+            throw e;
+        }
     }
 
-    /** Sin archivo único: la mejor imagen H.264 hasta 480p y el audio AAC, por separado. */
-    private static JSONObject split(JSONArray formats, JSONObject headers) throws Exception {
+    /** La mejor imagen H.264 hasta el tamaño pedido y el audio AAC, por separado. */
+    private static JSONObject split(JSONArray formats, JSONObject headers, int max) throws Exception {
         JSONObject video = null, audio = null;
         for (int i = 0; formats != null && i < formats.length(); i++) {
             JSONObject f = formats.optJSONObject(i);
@@ -164,7 +175,7 @@ public class YouTube {
             if (mime.startsWith("video/mp4") && mime.contains("avc1")) {
                 // el lado corto, para que los videos verticales no queden fuera
                 int size = Math.min(f.optInt("height"), f.optInt("width") > 0 ? f.optInt("width") : f.optInt("height"));
-                if (size <= 480 && (video == null || size > video.optInt("size"))) video = f.put("size", size);
+                if (size <= max && (video == null || size > video.optInt("size"))) video = f.put("size", size);
             } else if (mime.startsWith("audio/mp4")) {
                 JSONObject track = f.optJSONObject("audioTrack");
                 boolean original = track == null || track.optBoolean("audioIsDefault");
@@ -174,7 +185,7 @@ public class YouTube {
         if (video == null || audio == null) throw new Exception("sin video directo");
         return new JSONObject().put("url", video.optString("url")).put("audio", audio.optString("url"))
                 .put("video_type", video.optString("mimeType")).put("audio_type", audio.optString("mimeType"))
-                .put("http_headers", headers);
+                .put("size", video.optInt("size")).put("http_headers", headers);
     }
 
     private JSONObject web(String endpoint, JSONObject body) throws Exception {

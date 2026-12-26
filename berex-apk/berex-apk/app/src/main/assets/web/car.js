@@ -28,11 +28,13 @@
     setTimeout(paint, 100);
   };
 
-  function open() {
+  function open(source) {
     setDrawer(false);
-    music = $('#djStage').classList.contains('spin'); // empieza en lo que está sonando
+    // empieza en lo que está sonando, o en lo que pida el despertador
+    music = typeof source === 'string' ? source === 'music' : $('#djStage').classList.contains('spin');
     window.Radio.prepare();
     paint();
+    if (box.open) return;
     box.showModal();
     app.keepScreenOn(true);
     clock = setInterval(paint, 500);
@@ -43,6 +45,7 @@
     app.keepScreenOn(false);
   });
   for (const button of $$('.car-open')) { button.hidden = false; button.onclick = open; }
+  window.Car = { open, music: () => box.open && music };
   $('#carExit').onclick = () => box.close();
   $('#carRadio').onclick = () => { music = false; paint(); };
   $('#carMusic').onclick = () => { music = true; paint(); };

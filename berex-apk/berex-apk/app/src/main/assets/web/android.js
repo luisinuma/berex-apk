@@ -104,7 +104,7 @@
     // mientras suena una canción, se prepara la siguiente
     element.addEventListener('playing', () => {
       const next = playlist[position + 1];
-      if (next && element.dataset.stream) fetch('/api/prepare?full=1&id=' + youtubeId(next.url));
+      if (next && element.dataset.stream) fetch('/api/prepare?full=1&id=' + youtubeId(next.url) + (window.Saver?.param() || ''));
     });
     for (const name of ['canplay', 'error']) element.addEventListener(name, () => { clearInterval(clock); clock = 0; });
   }

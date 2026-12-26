@@ -391,6 +391,16 @@
       const station = current || store.get('berex.radio.last', null) || favorites[0] || visible()[0];
       if (station) play(station);
     },
+    // Busca por nombre (o ciudad) entre favoritas, propias y todas, y la pone.
+    find(query) {
+      const words = plain(query).split(/\s+/).filter(w => w && !/^(radio|emisora|la|el|de|del|en|fm|pon)$/.test(w));
+      if (!words.length) return '';
+      const all = [...favorites, ...mine, ...local, ...stations];
+      const has = text => words.every(w => plain(text).includes(w));
+      const station = all.find(s => has(s.name)) || all.find(s => has(`${s.name} ${s.state}`));
+      if (station) play(station);
+      return station?.name || '';
+    },
     step(move) {
       if (favorites.length < 2) return step(move);
       const at = favorites.findIndex(s => s.id === current?.id);
@@ -398,5 +408,6 @@
     }
   };
 
+  car.duck = on => { audio.volume = on ? 0.2 : 1; };
   window.Radio = { play, close, regionOf, ...car };
 })();

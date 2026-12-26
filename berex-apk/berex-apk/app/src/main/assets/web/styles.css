@@ -405,3 +405,27 @@ dialog.car[open] { position: fixed; inset: 0; width: 100%; height: 100%; max-wid
   #carTitle { font-size: 1.8rem; -webkit-line-clamp: 2; }
   .car-controls button, .car-controls #carPlay { height: 96px; }
 }
+.tool-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tool-grid .btn { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 72px; padding: 10px 6px; font-size: .85rem; }
+#view-compress .btn.block, #view-alarm .btn.block { margin-top: 10px; }
+#view-compress a.btn { text-align: center; text-decoration: none; }
+#djStationBox summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+#djStationBox input, #djStationBox select, #djStationBox textarea { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.car #carStop { background: #c62f45; border-color: #c62f45; min-height: 96px; font-size: 1.6rem; }
+.car #carStop[hidden] { display: none; }
+.car > .voice-open { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.car > .voice-open .ic { width: 32px; height: 32px; }
+@media (orientation: landscape) {
+  dialog.car[open] { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto minmax(0, 1fr) auto auto; gap: 8px; padding: 10px; }
+  .car-top, .car-now, .car-controls { grid-column: 1 / -1; }
+  .car #carStop, .car > .voice-open { min-height: 48px; font-size: 1.2rem; }
+  .car #carStop[hidden] + .voice-open { grid-column: 1 / -1; }
+  .car-now { gap: 4px; text-align: center; }
+  #carTitle { -webkit-line-clamp: 1; }
+}
+#spotText, #spotFrom, #spotStyle, #spotEvery { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+#spotPlay { margin-top: 10px; }
+
+/* Compartir la app: el QR siempre sobre blanco para que la cámara lo lea. */
+.qr { display: block; width: 100%; max-width: 260px; height: auto; margin: 12px auto; border-radius: 8px; }
+.share-link { font-size: .8rem; word-break: break-all; user-select: all; text-align: center; }

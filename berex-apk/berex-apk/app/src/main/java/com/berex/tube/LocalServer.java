@@ -148,6 +148,7 @@ public final class LocalServer {
                 case "/api/how": json(out, 200, new JSONObject().put("how", how.getOrDefault(r.query.getOrDefault("id", ""), ""))); break;
                 case "/api/download": download(r, out, s); break;
                 case "/api/mix": mix(r, out); break;
+                case "/api/compress": compress(r, out); break;
                 default:
                     if (r.path.startsWith("/files/")) file(r, out);
                     else page(r, out);
@@ -423,11 +424,19 @@ public final class LocalServer {
         final long expires = System.currentTimeMillis() + 30 * 60_000;
     }
 
-    private JSONObject resolve(String id) throws Exception {
-        Stream stream = streams.compute(id, (key, old) -> {
+    /** Cada video se guarda aparte según la calidad pedida. */
+    private static String streamKey(String id, int quality) { return quality == YouTube.HD ? id : id + "~" + quality; }
+
+    private static int quality(Request r) {
+        return "1".equals(r.query.get("plain")) ? YouTube.SINGLE : "1".equals(r.query.get("low")) ? YouTube.SAVER : YouTube.HD;
+    }
+
+    private JSONObject resolve(String id, int quality) throws Exception {
+        String wanted = streamKey(id, quality);
+        Stream stream = streams.compute(wanted, (key, old) -> {
             if (old != null && old.expires > System.currentTimeMillis()) return old;
             Stream fresh = new Stream();
-            fresh.task = new FutureTask<>(() -> find(id));
+            fresh.task = new FutureTask<>(() -> find(id, quality));
             return fresh;
         });
         stream.task.run(); // solo el primero ejecuta; los demás esperan el resultado
@@ -436,7 +445,7 @@ public final class LocalServer {
             if (str(info, "url").isEmpty()) throw new IOException("sin formato");
             return info;
         } catch (Exception e) {
-            streams.remove(id);
+            streams.remove(wanted);
             throw e;
         }
     }
@@ -451,10 +460,12 @@ public final class LocalServer {
         return c;
     }
 
-    private JSONObject find(String id) throws Exception {
+    private JSONObject find(String id, int quality) throws Exception {
         long start = System.currentTimeMillis();
         String[] why = {""};
-        JSONObject quick = quickStream(id, why);
+        JSONObject quick = quickStream(id, why, quality);
+        // si el HD no responde, el archivo único de 360p sigue siendo mucho más rápido que yt-dlp
+        if (quick == null && quality == YouTube.HD) quick = quickStream(id, why, YouTube.SINGLE);
         if (quick != null) {
             String skipped = str(quick, "skipped");
             how.put(id, "vía rápida " + str(quick, "client") + ", " + seconds(start) + (skipped.isEmpty() ? "" : " (" + skipped + ")"));
@@ -470,11 +481,11 @@ public final class LocalServer {
     private static String seconds(long start) { return (System.currentTimeMillis() - start + 500) / 1000 + " s"; }
 
     /** Dirección en un segundo; solo vale si de verdad entrega el video. */
-    private JSONObject quickStream(String id, String[] why) {
+    private JSONObject quickStream(String id, String[] why, int quality) {
         if (slow.containsKey(id)) { why[0] = slow.get(id); return null; }
         if (fastFailures >= 4 && System.currentTimeMillis() < fastPaused) { why[0] = "vía rápida en pausa"; return null; }
         try {
-            JSONObject source = youtube.stream(id, candidate -> {
+            JSONObject source = youtube.stream(id, quality, candidate -> {
                 int status = probe(candidate, "bytes=0-65535");
                 if (status != 200 && status != 206) return status;
                 // también más adelante: hay direcciones que solo entregan el comienzo (416 = el archivo es más corto)
@@ -501,16 +512,17 @@ public final class LocalServer {
     private void prepare(Request r, OutputStream out) throws Exception {
         String id = r.query.getOrDefault("id", "");
         boolean full = "1".equals(r.query.get("full")); // la siguiente canción: se deja lista del todo
+        int quality = quality(r);
         if (id.matches("[\\w-]{11}") && full) {
-            pool.submit(() -> { resolve(id); return null; });
-        } else if (id.matches("[\\w-]{11}") && !streams.containsKey(id)) {
+            pool.submit(() -> { resolve(id, quality); return null; });
+        } else if (id.matches("[\\w-]{11}") && !streams.containsKey(streamKey(id, quality))) {
             Callable<Void> work = () -> {
                 long start = System.currentTimeMillis();
-                JSONObject quick = quickStream(id, new String[]{""});
+                JSONObject quick = quickStream(id, new String[]{""}, quality);
                 if (quick != null) {
                     Stream ready = new Stream();
                     ready.task = new FutureTask<>(() -> quick);
-                    streams.putIfAbsent(id, ready);
+                    streams.putIfAbsent(streamKey(id, quality), ready);
                     how.put(id, "vía rápida " + str(quick, "client") + ", " + seconds(start));
                 }
                 return null;
@@ -526,7 +538,7 @@ public final class LocalServer {
         String id = r.query.getOrDefault("id", "");
         JSONObject answer = new JSONObject().put("split", false);
         if (id.matches("[\\w-]{11}")) try {
-            JSONObject source = resolve(id);
+            JSONObject source = resolve(id, quality(r));
             if (!source.isNull("audio")) answer.put("split", true)
                     .put("videoType", str(source, "video_type")).put("audioType", str(source, "audio_type"));
         } catch (Exception ignored) { /* /api/stream dará el error */ }
@@ -590,22 +602,19 @@ public final class LocalServer {
         long limit = partial && !wanted.group(2).isEmpty() ? Long.parseLong(wanted.group(2)) : Long.MAX_VALUE;
 
         String track = r.query.getOrDefault("track", "");
-        if ("1".equals(r.query.get("plain")) && !slow.containsKey(id)) { // las dos pistas no se pudieron reproducir
-            slow.put(id, "las pistas separadas fallaron");
-            streams.remove(id);
-        }
+        int quality = quality(r);
 
         JSONObject source = null;
         HttpURLConnection c = null;
         int status = 0;
         for (int attempt = 0; attempt < 2; attempt++) {
-            source = resolve(id);
+            source = resolve(id, quality);
             if (!source.isNull("audio") && !"v".equals(track)) source = new JSONObject().put("url", str(source, "audio"))
                     .put("client", str(source, "client")).put("http_headers", source.optJSONObject("http_headers"));
             c = open(source, "bytes=" + from + "-" + Math.min(limit, from + CHUNK - 1));
             status = c.getResponseCode();
             if (status == 200 || status == 206) break;
-            streams.remove(id); // la dirección no sirve: se pide otra con yt-dlp
+            streams.remove(streamKey(id, quality)); // la dirección no sirve: se pide otra con yt-dlp
             slow.put(id, "rápida " + str(source, "client") + " dio " + status);
         }
         if (status != 200 && status != 206) { text(out, 502, ""); return; }
@@ -807,6 +816,61 @@ public final class LocalServer {
         }
         input.delete();
         json(out, 200, new JSONObject().put("url", "/files/" + job + "/mi_mix.mp3"));
+    }
+
+    /* ---------- comprimir un video del celular ---------- */
+    private final Map<String, JSONObject> squeezes = new ConcurrentHashMap<>();
+
+    /** POST sube el video y empieza; GET ?job= pregunta cómo va; con cancel=1 lo detiene. */
+    private void compress(Request r, OutputStream out) throws Exception {
+        if (!r.method.equals("POST")) {
+            String job = r.query.getOrDefault("job", "");
+            if ("1".equals(r.query.get("cancel")) && squeezes.containsKey(job)) engine.cancel(job);
+            JSONObject state = squeezes.get(job);
+            if (state == null) json(out, 404, new JSONObject().put("error", "Ese trabajo ya no existe."));
+            else json(out, 200, state);
+            return;
+        }
+        long length = Long.parseLong(r.headers.getOrDefault("content-length", "0"));
+        if (length <= 0 || length > 1500L * 1024 * 1024 || dir.getUsableSpace() > 0 && dir.getUsableSpace() < length * 2) {
+            json(out, 400, new JSONObject().put("error", "El video es demasiado grande o falta espacio en el celular."));
+            return;
+        }
+        String job = UUID.randomUUID().toString();
+        File jobDir = new File(dir, job);
+        jobDir.mkdirs();
+        // extensión .webm para que siempre se convierta; ffmpeg reconoce el formato real por el contenido
+        File input = new File(jobDir, "original.webm");
+        try (OutputStream file = new FileOutputStream(input)) { copy(r.body, file, length); }
+        String name = r.query.getOrDefault("name", "video").replaceAll("\\.[^.]*$", "").replaceAll("[^A-Za-z0-9 _-]", "").trim();
+        name = (name.isEmpty() ? "video" : name.substring(0, Math.min(40, name.length()))).replace(' ', '_') + "_reducido";
+        squeezes.put(job, new JSONObject().put("done", false));
+        String made = name;
+        boolean small = !"good".equals(r.query.get("level"));
+        pool.execute(() -> squeeze(job, jobDir, input, made, length, small));
+        json(out, 200, new JSONObject().put("job", job));
+    }
+
+    private void squeeze(String job, File jobDir, File input, String name, long before, boolean small) {
+        String side = small ? "480" : "720";
+        String scale = "scale='if(gt(iw,ih),-2,trunc(min(" + side + ",iw)/2)*2)':'if(gt(iw,ih),trunc(min(" + side + ",ih)/2)*2,-2)'";
+        String args = "VideoConvertor:-vf \"" + scale + "\" -c:v libx264 -preset veryfast -crf " + (small ? "30" : "27")
+                + " -pix_fmt yuv420p -c:a aac -b:a " + (small ? "96k" : "128k") + " -movflags +faststart";
+        JSONObject state = new JSONObject();
+        try {
+            try {
+                engine.run(job, "file://" + input.getAbsolutePath(), Arrays.asList("--enable-file-urls", "--no-warnings",
+                        "--recode-video", "mp4", "--postprocessor-args", args, "-P", jobDir.getAbsolutePath(), "-o", name + ".%(ext)s"), null);
+                File result = new File(jobDir, name + ".mp4");
+                if (!result.isFile() || result.length() == 0) throw new IOException("sin archivo");
+                input.delete();
+                state.put("url", "/files/" + job + "/" + result.getName()).put("before", before).put("after", result.length());
+            } catch (Exception e) {
+                delete(jobDir);
+                state.put("error", "No se pudo comprimir este video.");
+            }
+            squeezes.put(job, state.put("done", true));
+        } catch (org.json.JSONException ignored) { }
     }
 
     /** Devuelve el archivo de una dirección /files/..., o null si no es válida. */

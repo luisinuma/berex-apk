@@ -317,7 +317,7 @@ async function playCurrent(fragment = '', automatic = false) {
   const video = playlist[position];
   await checkBackend();
   if (simulation && isLocalServer()) return toast(OFFLINE, true);
-  const source = simulation ? '' : `/api/stream?id=${youtubeId(video.url)}${fragment}`;
+  const source = simulation ? '' : `/api/stream?id=${youtubeId(video.url)}${window.Saver?.param() || ''}${fragment}`;
   openPlayer(video.title, source, simulation ? null : () => {
     if (automatic && ++failures <= 3) return playStep(1);
     $('#playerModal').close();
@@ -328,7 +328,7 @@ async function playCurrent(fragment = '', automatic = false) {
   paintPlayer();
   setMediaSession(video);
   const next = playlist[position + 1];
-  if (next && !simulation) fetch('/api/prepare?id=' + youtubeId(next.url)).catch(() => {});
+  if (next && !simulation && !window.Saver?.active()) fetch('/api/prepare?id=' + youtubeId(next.url)).catch(() => {});
 }
 
 async function playStep(step) {
@@ -428,7 +428,7 @@ function openFeed(endpoint) {
 async function prepareFirst(f) {
   if (simulation || !f) return;
   for (const video of f.items.slice(0, 3)) {
-    if (f !== feed || $('#playerModal').open) return;
+    if (f !== feed || $('#playerModal').open || window.Saver?.active()) return;
     await fetch(`/api/prepare?wait=1&id=${youtubeId(video.url)}`).catch(() => {});
   }
 }
@@ -857,7 +857,8 @@ for (const element of [$('#player'), $('#audio')]) {
     if (playerFallback) return playerFallback();
     $('#playerNote').textContent = 'No se pudo reproducir. El archivo pudo expirar: descárgalo otra vez.';
   };
-  element.oncanplay = () => { failures = 0; $('#playerNote').textContent = audioMode ? 'Modo música: puedes apagar la pantalla.' : ''; };
+  element.oncanplay = () => { failures = 0; $('#playerNote').textContent = audioMode ? 'Modo música: puedes apagar la pantalla.'
+      : [element.videoHeight && `Calidad ${Math.min(element.videoWidth, element.videoHeight)}p`, currentSource.includes('&low=1') && 'ahorro de datos'].filter(Boolean).join(' · '); };
   element.onended = () => {
     if (!repeatOne) return playStep(1);
     element.currentTime = 0;

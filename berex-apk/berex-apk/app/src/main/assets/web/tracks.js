@@ -34,21 +34,26 @@ window.Tracks = (() => {
 
   async function play(element, url) {
     stop(element);
-    const match = url.match(/^\/api\/stream\?id=([\w-]{11})(?:#t=([\d.]+))?/);
+    const match = url.match(/^\/api\/stream\?id=([\w-]{11})(&low=1)?(?:#t=([\d.]+))?/);
     if (!match) return direct(element, url);
     const id = match[1];
-    const job = { id, at: Number(match[2]) || 0, abort: new AbortController() };
+    // ahorro de datos; la música solo baja la pista de sonido, así que no lo necesita
+    const low = element.tagName === 'AUDIO' ? '' : match[2] || '';
+    const job = { id, low, at: Number(match[3]) || 0, abort: new AbortController() };
     jobs.set(element, job);
     element.dataset.stream = id;
     element.dispatchEvent(new Event('streamstart'));
     const alive = () => jobs.get(element) === job;
     let info = {};
     try {
-      info = await (await fetch('/api/tracks?id=' + id, { signal: job.abort.signal })).json();
+      info = await (await fetch('/api/tracks?id=' + id + low, { signal: job.abort.signal })).json();
     } catch { /* se intenta del modo normal */ }
     if (!alive()) return;
     if (!info.split) return direct(element, url);
-    if (element.tagName === 'AUDIO') return direct(element, `/api/stream?id=${id}&track=a${job.at ? '#t=' + job.at : ''}`);
+    if (element.tagName === 'AUDIO') {
+      job.split = true; // si la pista falla, se vuelve al archivo único
+      return direct(element, `/api/stream?id=${id}&track=a${job.at ? '#t=' + job.at : ''}`);
+    }
     job.split = true;
     try {
       await both(element, job, info, alive);
@@ -122,7 +127,7 @@ window.Tracks = (() => {
     element.play().catch(() => { /* el usuario toca reproducir */ });
     await new Promise(done => source.addEventListener('sourceopen', done, { once: true }));
     const tracks = await Promise.all([['v', info.videoType], ['a', info.audioType]].map(async ([name, type]) => {
-      const url = `/api/stream?id=${job.id}&track=${name}`;
+      const url = `/api/stream?id=${job.id}&track=${name}${job.low}`;
       return { url, type, index: await readIndex(url, signal), last: -1 };
     }));
     if (!alive()) return;

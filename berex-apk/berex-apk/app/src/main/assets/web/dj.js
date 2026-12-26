@@ -16,9 +16,10 @@ window.DJ = (() => {
   let level = 1;        // avance de la mezcla (0 a 1)
   let speakTimer = null;
 
+  let low = 1;          // baja mientras suena un spot
   function applyVolume() {
-    if (deck) deck.media.volume = level * duck;
-    if (old) old.media.volume = (1 - level) * duck;
+    if (deck) deck.media.volume = level * duck * low;
+    if (old) old.media.volume = (1 - level) * duck * low;
   }
 
   const PHRASES = [
@@ -32,16 +33,21 @@ window.DJ = (() => {
   let turn = 0;         // siguiente frase de la lista
   let speaking = 0;     // número del anuncio en curso
 
+  let after = null;     // qué hacer cuando termine de hablar
   function quiet() {
     clearTimeout(speakTimer);
     duck = 1;
     applyVolume();
+    const next = after;
+    after = null;
+    next?.();
   }
 
   function hush() {
     speaking++;
     if (window.Android?.stopSpeaking) window.Android.stopSpeaking();
     else window.speechSynthesis?.cancel();
+    after = null; // se interrumpió: no se hace lo que venía después
     quiet();
   }
 
@@ -59,8 +65,9 @@ window.DJ = (() => {
     toast('No se pudo usar la voz. En Ajustes del celular busca "Salida de texto a voz" e instala la voz en español.', true);
   }
 
-  function speak(text) {
+  function speak(text, then) {
     hush();
+    after = then || null;
     const id = speaking;
     duck = 0.25; // la música baja mientras habla
     applyVolume();
@@ -79,8 +86,32 @@ window.DJ = (() => {
     if (!ok) voiceFailed();
   };
 
+  /* ---------- "Mi propia radio": la hora y saludos entre canciones ---------- */
+  let station = store.get('berex.dj.station', false);
+  let stationName = store.get('berex.dj.stationName', 'Radio BEREX');
+  let every = store.get('berex.dj.every', 3);
+  let greetings = store.get('berex.dj.greetings', 'Saludos a toda nuestra gente de Yurimaguas\nGracias por acompañarnos\nEstás en la mejor sintonía');
+  let songs = 0, greeted = 0;
+
+  function timeWords(now = new Date()) {
+    const h24 = now.getHours(), minutes = now.getMinutes(), h = h24 % 12 || 12;
+    const part = h24 === 12 ? 'del mediodía' : h24 === 0 ? 'de la noche' : h24 < 6 ? 'de la madrugada'
+      : h24 < 12 ? 'de la mañana' : h24 < 19 ? 'de la tarde' : 'de la noche';
+    return `${h === 1 ? 'Es la una' : `Son las ${h}`}${minutes ? ` y ${minutes}` : ' en punto'} ${part}`;
+  }
+
+  function jingle() {
+    const lines = greetings.split('\n').map(line => line.trim()).filter(Boolean);
+    const hello = lines.length ? '. ' + lines[greeted++ % lines.length] : '';
+    return `${timeWords()} en ${stationName.trim() || 'BEREX TUBE'}${hello}`;
+  }
+
   function say(name) {
-    if (announce) speak(nextPhrase(name));
+    if (window.Spots?.due()) return; // en esta canción va el spot
+    const parts = [];
+    if (station && songs++ % every === 0) parts.push(jingle());
+    if (announce) parts.push(nextPhrase(name));
+    if (parts.length) speak(parts.join('. '));
   }
 
   /* ---------- "Mi música": queda guardada en este equipo ---------- */
@@ -192,7 +223,7 @@ window.DJ = (() => {
     wire(deck);
     const seconds = fade && previous && !previous.media.paused ? mix : 0;
     level = seconds ? 0 : 1;
-    media.volume = level * duck;
+    media.volume = level * duck * low;
     media.style.opacity = seconds ? 0 : 1;
     $('#djStage').append(media);
     if (seconds) { old = previous; crossfade(seconds); } else drop(previous);
@@ -304,6 +335,15 @@ window.DJ = (() => {
     store.set('berex.dj.announce', announce);
     if (!announce) hush();
   };
+  $('#djStation').checked = station;
+  $('#djStation').onchange = e => { station = e.target.checked; songs = 0; store.set('berex.dj.station', station); if (!station) hush(); };
+  $('#djStationName').value = stationName;
+  $('#djStationName').oninput = e => { stationName = e.target.value; store.set('berex.dj.stationName', stationName); };
+  $('#djEvery').value = every;
+  $('#djEvery').onchange = e => { every = Number(e.target.value); songs = 0; store.set('berex.dj.every', every); };
+  $('#djGreetings').value = greetings;
+  $('#djGreetings').oninput = e => { greetings = e.target.value; greeted = 0; store.set('berex.dj.greetings', greetings); };
+  $('#djStationTry').onclick = () => speak(jingle());
   $('#djPhrases').value = phrases;
   $('#djPhrases').oninput = e => { phrases = e.target.value; turn = 0; store.set('berex.dj.phrases', phrases); };
   $('#djTry').onclick = () => speak(nextPhrase(deck?.track.name || tracks[0]?.name || 'tu canción favorita'));
@@ -322,5 +362,5 @@ window.DJ = (() => {
     toast('Guardado en Mi música.');
   }
 
-  return { pause, addFromUrl, addFiles, addBlob, remove, tracks: () => tracks };
+  return { pause, addFromUrl, addFiles, addBlob, remove, tracks: () => tracks, speak, timeWords, duck: on => { low = on ? 0.2 : 1; applyVolume(); }, playing: () => !!deck && !deck.media.paused };
 })();
