@@ -21,23 +21,66 @@ window.DJ = (() => {
     if (old) old.media.volume = (1 - level) * duck;
   }
 
+  const PHRASES = [
+    'Sigue la fiesta en BEREX TUBE, ahora con {cancion}',
+    'A continuación: {cancion}',
+    'Estás escuchando BEREX TUBE. Suena {cancion}',
+    'Subimos el volumen con {cancion}',
+    'Para ti, con mucho cariño: {cancion}',
+  ].join('\n');
+  let phrases = store.get('berex.dj.phrases', PHRASES);
+  let turn = 0;         // siguiente frase de la lista
+  let speaking = 0;     // número del anuncio en curso
+
   function quiet() {
     clearTimeout(speakTimer);
     duck = 1;
     applyVolume();
   }
 
-  function say(name) {
-    if (!announce || !window.speechSynthesis) return;
-    speechSynthesis.cancel();
+  function hush() {
+    speaking++;
+    if (window.Android?.stopSpeaking) window.Android.stopSpeaking();
+    else window.speechSynthesis?.cancel();
     quiet();
-    const speech = new SpeechSynthesisUtterance(`A continuación: ${name.replace(/[_-]+/g, ' ')}`);
-    speech.lang = 'es-ES';
-    speech.onend = speech.onerror = quiet;
-    duck = 0.25;
+  }
+
+  // Quita lo que suena mal leído en voz alta: (Official Video), [HD], 1080p, guiones…
+  const spokenName = name => name.replace(/[([{][^)\]}]*[)\]}]/g, ' ').replace(/\b\d{3,4}p\b|\b\d{2,3} ?kbps\b/gi, ' ')
+    .replace(/[_\-|#]+/g, ' ').replace(/\s+/g, ' ').trim() || 'la siguiente canción';
+
+  function nextPhrase(name) {
+    const list = phrases.split('\n').map(line => line.trim()).filter(Boolean);
+    const lines = list.length ? list : PHRASES.split('\n');
+    return lines[turn++ % lines.length].replace(/\{canci[oó]n\}/gi, () => spokenName(name));
+  }
+
+  function voiceFailed() {
+    toast('No se pudo usar la voz. En Ajustes del celular busca "Salida de texto a voz" e instala la voz en español.', true);
+  }
+
+  function speak(text) {
+    hush();
+    const id = speaking;
+    duck = 0.25; // la música baja mientras habla
     applyVolume();
-    speakTimer = setTimeout(quiet, 8000); // por si el navegador no avisa al terminar
+    speakTimer = setTimeout(quiet, Math.min(30000, 4000 + text.length * 100)); // por si no avisa al terminar
+    if (window.Android?.speak) return window.Android.speak(text, id);
+    if (!window.speechSynthesis) { quiet(); return voiceFailed(); }
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.lang = 'es-ES';
+    speech.onend = speech.onerror = () => { if (id === speaking) quiet(); };
     speechSynthesis.speak(speech);
+  }
+
+  window.berexSpoke = (id, ok) => {
+    if (id !== speaking) return; // era un anuncio anterior
+    quiet();
+    if (!ok) voiceFailed();
+  };
+
+  function say(name) {
+    if (announce) speak(nextPhrase(name));
   }
 
   /* ---------- "Mi música": queda guardada en este equipo ---------- */
@@ -212,8 +255,7 @@ window.DJ = (() => {
   }
 
   function pause() {
-    window.speechSynthesis?.cancel();
-    quiet();
+    hush();
     deck?.media.pause();
     old?.media.pause();
   }
@@ -260,8 +302,11 @@ window.DJ = (() => {
   $('#djAnnounce').onchange = e => {
     announce = e.target.checked;
     store.set('berex.dj.announce', announce);
-    if (!announce) { window.speechSynthesis?.cancel(); quiet(); }
+    if (!announce) hush();
   };
+  $('#djPhrases').value = phrases;
+  $('#djPhrases').oninput = e => { phrases = e.target.value; turn = 0; store.set('berex.dj.phrases', phrases); };
+  $('#djTry').onclick = () => speak(nextPhrase(deck?.track.name || tracks[0]?.name || 'tu canción favorita'));
   $('#djMix').value = mix;
   $('#djMix').oninput = e => { mix = Number(e.target.value); store.set('berex.dj.mix', mix); paint(); };
   $('#djSeek').oninput = e => {

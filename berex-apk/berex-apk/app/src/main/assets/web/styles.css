@@ -383,3 +383,7 @@ body.mixing .radio-bar { display: none; }
 .radio-logo { background: linear-gradient(135deg, hsl(var(--hue, 180) 65% 38%), hsl(calc(var(--hue, 180) + 50) 70% 24%)); color: #fff; }
 .radio-logo b { font-size: 1.3rem; }
 .radio-logo small { position: absolute; bottom: 6px; font-size: .6rem; font-weight: 700; letter-spacing: .12em; opacity: .85; }
+#updateBox { margin-bottom: 12px; border-color: var(--gold); }
+#updateBox p { margin-top: 0; font-weight: 600; }
+#djVoice summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+#djPhrases { width: 100%; box-sizing: border-box; margin-bottom: 8px; }

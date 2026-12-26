@@ -48,7 +48,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
-    private static final int PICK_FILES = 1, ASK_MIC = 2, ASK_STORAGE = 3, PICK_STATUS = 4, PICK_STATUS_BUSINESS = 5;
+    private static final int PICK_FILES = 1, ASK_MIC = 2, ASK_STORAGE = 3, PICK_STATUS = 4, PICK_STATUS_BUSINESS = 5, ASK_NOTIFY = 6;
 
     private WebView web;
     private LocalServer server;
@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private boolean stopped;
     private PageRadio pageRadio;
     private Statuses statuses;
+    private Announcer announcer;
 
     /** Para el WebView la pantalla sigue "visible": así no corta la música al apagarse. */
     static class BackgroundWebView extends WebView {
@@ -90,6 +91,8 @@ public class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         statuses = new Statuses(this);
+        announcer = new Announcer(this, (id, ok) -> runOnUiThread(() ->
+                web.evaluateJavascript("window.berexSpoke && berexSpoke(" + id + "," + ok + ")", null)));
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Chrome());
@@ -108,6 +111,7 @@ public class MainActivity extends Activity {
         readShare(getIntent());
         web.loadUrl(base + "/");
 
+        watchUpdates();
         KeepAliveService.commands = this::command;
         Intent keep = new Intent(this, KeepAliveService.class);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(keep); else startService(keep);
@@ -118,6 +122,14 @@ public class MainActivity extends Activity {
 
     private void station(String url) {
         web.evaluateJavascript("window.berexStation && berexStation(" + JSONObject.quote(url) + ")", null);
+    }
+
+    /** Programa la revisión de versiones y pide permiso para avisar (Android 13 o más). */
+    private void watchUpdates() {
+        Updates.schedule(this);
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY);
+        }
     }
 
     private void command(String name) {
@@ -164,6 +176,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (announcer != null) announcer.release();
         KeepAliveService.commands = null;
         if (pageRadio != null) pageRadio.stop();
         stopService(new Intent(this, KeepAliveService.class));
@@ -360,6 +373,31 @@ public class MainActivity extends Activity {
                     startActivityForResult(Statuses.picker(business), business ? PICK_STATUS_BUSINESS : PICK_STATUS);
                 } catch (ActivityNotFoundException e) {
                     Toast.makeText(MainActivity.this, "Este celular no permite elegir carpetas.", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface public void speak(String text, int id) {
+            runOnUiThread(() -> announcer.speak(text, id));
+        }
+
+        @JavascriptInterface public void stopSpeaking() {
+            runOnUiThread(() -> announcer.stop());
+        }
+
+        @JavascriptInterface public void checkUpdate() {
+            new Thread(() -> {
+                int latest = Updates.latest(), installed = Updates.installed(MainActivity.this);
+                runOnUiThread(() -> web.evaluateJavascript("window.berexUpdate && berexUpdate(" + latest + "," + installed + ")", null));
+            }).start();
+        }
+
+        @JavascriptInterface public void downloadUpdate() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updates.APK)));
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "No hay un navegador para descargar.", Toast.LENGTH_LONG).show();
                 }
             });
         }

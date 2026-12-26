@@ -48,6 +48,7 @@
     <button data-go="more" data-icon="help"><span>Cómo empezar</span></button>
     <button data-go="downloads" data-icon="download"><span>Descargas</span></button>
     <button data-go="vault" data-icon="lock"><span>Bóveda / Historial</span></button>
+    <button id="checkUpdate" type="button" data-icon="download" hidden><span>Buscar actualización</span></button>
     <button id="phoneBtn" data-icon="phone"><span>Abrir en mi celular</span></button>
     <button id="timerBtn" data-icon="timer"><span>Temporizador</span></button>
     <button id="themeBtn" data-icon="theme"><span>Cambiar tema</span></button>
@@ -55,6 +56,11 @@
   </nav>
 
   <main>
+    <div id="updateBox" class="card" role="status" hidden>
+      <p id="updateText"></p>
+      <button id="updateNow" type="button" class="btn primary block">Actualizar ahora</button>
+      <button id="updateLater" type="button" class="btn ghost block">Más tarde</button>
+    </div>
     <!-- INICIO -->
     <section id="view-home" class="view">
       <img class="hero" src="banner.jpg" alt="BEREX TUBE SnapFlow Pro, plataforma de video y streaming" width="1280" height="720">
@@ -187,7 +193,13 @@
           <button id="djNext" type="button" class="btn ghost" aria-label="Siguiente" data-icon="next"></button>
           <button id="djRepeat" type="button" class="btn ghost" aria-label="Repetir" data-icon="repeat"></button>
         </div>
-        <label class="check"><input id="djAnnounce" type="checkbox"> Anunciar cada canción</label>
+        <label class="check"><input id="djAnnounce" type="checkbox"> Locutor DJ: presenta cada canción</label>
+        <details id="djVoice">
+          <summary>Mis frases del locutor</summary>
+          <p class="muted">Una frase por línea. Donde escribas {cancion} se dice el nombre de la canción. Las líneas sin {cancion} sirven para saludos.</p>
+          <textarea id="djPhrases" rows="6" maxlength="1000" aria-label="Frases del locutor"></textarea>
+          <button id="djTry" type="button" class="btn ghost block">Probar voz</button>
+        </details>
         <label>Mezcla entre canciones: <output id="djMixText"></output>
           <input id="djMix" type="range" min="0" max="12" step="1">
         </label>
@@ -411,6 +423,7 @@
   <script src="fx.js" defer></script>
   <script src="radio.js" defer></script>
   <script src="estados.js" defer></script>
+  <script src="update.js" defer></script>
   <script src="android.js" defer></script>
 </body>
 </html>
