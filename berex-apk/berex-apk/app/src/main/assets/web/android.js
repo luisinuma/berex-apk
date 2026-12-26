@@ -127,5 +127,4 @@
   };
 
   document.getElementById('phoneBtn').hidden = true;
-  if (!window.speechSynthesis) document.getElementById('djAnnounce').closest('label').hidden = true;
 })();

@@ -387,3 +387,21 @@ body.mixing .radio-bar { display: none; }
 #updateBox p { margin-top: 0; font-weight: 600; }
 #djVoice summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
 #djPhrases { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+dialog.car[open] { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: 16px; background: #000; color: #fff; display: flex; flex-direction: column; gap: 16px; }
+.car button { border: 2px solid #3a4150; background: #141922; color: #fff; border-radius: 20px; min-height: 72px; font-size: 1.25rem; font-weight: 700; cursor: pointer; }
+.car-top { display: flex; gap: 10px; }
+.car-top button { flex: 1; }
+.car button[aria-pressed="true"] { background: var(--gold); border-color: var(--gold); color: #111; }
+.car-now { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+#carTitle { font-size: 2.2rem; line-height: 1.2; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+#carText { font-size: 1.25rem; color: #b8c0cc; }
+.car-controls { display: flex; gap: 12px; align-items: center; }
+.car-controls button { flex: 1; height: 120px; }
+.car-controls #carPlay { flex: 1.5; height: 160px; background: #2ac3c9; border-color: #2ac3c9; color: #06181a; }
+.car-controls .ic { width: 56px; height: 56px; }
+#carPlay .ic { width: 80px; height: 80px; }
+@media (orientation: landscape) {
+  .car-top button { min-height: 56px; }
+  #carTitle { font-size: 1.8rem; -webkit-line-clamp: 2; }
+  .car-controls button, .car-controls #carPlay { height: 96px; }
+}

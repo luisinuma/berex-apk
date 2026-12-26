@@ -241,6 +241,7 @@
     leavePage();
     captured = false;
     current = station;
+    store.set('berex.radio.last', station);
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: station.name, artist: 'Radio en vivo' });
       const actions = { play: connect, pause: () => audio.pause(), previoustrack: () => step(-1), nexttrack: () => step(1) };
@@ -376,5 +377,26 @@
   };
   for (const button of $$('[data-go="radio"]')) button.addEventListener('click', load);
 
-  window.Radio = { play, close, regionOf };
+  // Para el Modo carro: la última escuchada, y adelante/atrás entre las favoritas.
+  const car = {
+    prepare: load,
+    status: () => ({
+      name: current?.name || '',
+      text: current ? $('#radioState').textContent : '',
+      playing: !!current && (inPage || (!audio.paused && !!audio.getAttribute('src')))
+    }),
+    toggle() {
+      if (inPage) { leavePage(); return state('Detenida. Toca ▶ para volver a escuchar.'); }
+      if (current && !audio.paused && audio.getAttribute('src')) return audio.pause();
+      const station = current || store.get('berex.radio.last', null) || favorites[0] || visible()[0];
+      if (station) play(station);
+    },
+    step(move) {
+      if (favorites.length < 2) return step(move);
+      const at = favorites.findIndex(s => s.id === current?.id);
+      play(favorites[at < 0 ? 0 : (at + move + favorites.length) % favorites.length]);
+    }
+  };
+
+  window.Radio = { play, close, regionOf, ...car };
 })();

@@ -50,7 +50,8 @@ const UI = (() => {
     external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
     camera: 'M4 7h4l2-3h4l2 3h4v13H4zM12 10a3.5 3.5 0 100 7 3.5 3.5 0 000-7z',
     users: 'M9 5a3.5 3.5 0 100 7 3.5 3.5 0 000-7zM3 20a6 6 0 0112 0M16 5a3.5 3.5 0 010 7M18 15a6 6 0 013 5',
-    more: 'M5 12h.01M12 12h.01M19 12h.01'
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
+    car: 'M3 17v-5l2-6h14l2 6v5zM3 12h18M6 17v2M18 17v2M7 14.5h.01M17 14.5h.01'
   };
 
   const icon = name => `<svg class="ic" data-ic="${name}" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[name] || ''}"/></svg>`;

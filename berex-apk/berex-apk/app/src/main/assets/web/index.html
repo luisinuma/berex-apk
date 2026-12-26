@@ -41,6 +41,7 @@
   <nav id="drawer" class="drawer" aria-label="Menú principal" inert>
     <div class="drawer-head"><strong>BEREX TUBE</strong><span>Tu centro de descargas</span></div>
     <button data-go="home" data-icon="home"><span>Inicio</span></button>
+    <button type="button" class="car-open" data-icon="car" hidden><span>Modo carro</span></button>
     <button data-go="radio" data-icon="radio"><span>Radios del Perú</span></button>
     <button data-go="status" data-icon="status"><span>Estados de WhatsApp</span></button>
     <button data-go="dj" data-icon="headphones"><span>Auto DJ</span></button>
@@ -299,6 +300,7 @@
     <!-- RADIOS DEL PERÚ -->
     <section id="view-radio" class="view" hidden>
       <h2>Radios del Perú</h2>
+      <button type="button" class="btn primary block car-open" data-icon="car" hidden><span>Modo carro</span></button>
       <input id="radioSearch" type="search" placeholder="Buscar emisora o ciudad" aria-label="Buscar emisora">
       <button id="radioAdd" type="button" class="btn ghost block" data-icon="plus"><span>Agregar emisora</span></button>
       <div id="radioChips" class="radio-chips">
@@ -315,6 +317,19 @@
       <ul id="radioGrid" class="radio-grid"></ul>
     </section>
   </main>
+  <dialog id="carMode" class="car" aria-label="Modo carro">
+    <div class="car-top">
+      <button id="carRadio" type="button">Radio</button>
+      <button id="carMusic" type="button">Música</button>
+      <button id="carExit" type="button">Salir</button>
+    </div>
+    <div class="car-now" aria-live="polite"><strong id="carTitle"></strong><span id="carText"></span></div>
+    <div class="car-controls">
+      <button id="carPrev" type="button" aria-label="Anterior" data-icon="prev"></button>
+      <button id="carPlay" type="button" aria-label="Reproducir o pausar"></button>
+      <button id="carNext" type="button" aria-label="Siguiente" data-icon="next"></button>
+    </div>
+  </dialog>
 
   <dialog id="radioDialog" class="sheet" aria-labelledby="radioDialogTitle">
     <h2 id="radioDialogTitle">Agregar emisora</h2>
@@ -425,5 +440,6 @@
   <script src="estados.js" defer></script>
   <script src="update.js" defer></script>
   <script src="android.js" defer></script>
+  <script src="car.js" defer></script>
 </body>
 </html>

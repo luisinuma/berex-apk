@@ -22,6 +22,7 @@ import android.util.Rational;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -374,6 +375,14 @@ public class MainActivity extends Activity {
                 } catch (ActivityNotFoundException e) {
                     Toast.makeText(MainActivity.this, "Este celular no permite elegir carpetas.", Toast.LENGTH_LONG).show();
                 }
+            });
+        }
+
+        /** Modo carro: la pantalla no se apaga mientras está abierto. */
+        @JavascriptInterface public void keepScreenOn(boolean on) {
+            runOnUiThread(() -> {
+                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             });
         }
 
