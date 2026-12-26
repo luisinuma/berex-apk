@@ -117,6 +117,7 @@
   };
 
   window.berexBack = () => {
+    if (document.fullscreenElement) { document.exitFullscreen(); return true; } // primero sale de pantalla completa
     const dialog = document.querySelector('dialog[open]:not(.mini)');
     if (dialog) { dialog.close(); return true; }
     if (document.getElementById('drawer').classList.contains('open')) { setDrawer(false); return true; }

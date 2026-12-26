@@ -270,22 +270,24 @@
     <section id="view-cine" class="view" hidden>
       <h2>Cine y series</h2>
       <div id="cineChips" class="radio-chips">
-        <button type="button" data-genre="estrenos" aria-pressed="true">Estrenos</button>
+        <button type="button" data-genre="all" aria-pressed="true">Inicio</button>
         <button type="button" data-genre="terror" aria-pressed="false">Terror</button>
         <button type="button" data-genre="accion" aria-pressed="false">Acción</button>
         <button type="button" data-genre="comedia" aria-pressed="false">Comedia</button>
         <button type="button" data-genre="drama" aria-pressed="false">Drama</button>
+        <button type="button" data-genre="ficcion" aria-pressed="false">Ciencia ficción</button>
+        <button type="button" data-genre="oeste" aria-pressed="false">Oeste</button>
         <button type="button" data-genre="animacion" aria-pressed="false">Animación</button>
         <button type="button" data-genre="series" aria-pressed="false">Series</button>
       </div>
-      <h3>Tráilers de la semana</h3>
-      <p id="cineNote" class="muted" role="status"></p>
-      <ul id="cineTrailers" class="cine-grid"></ul>
-      <div id="cineClassicsBox">
-        <h3>Películas completas: clásicos libres</h3>
-        <ul id="cineClassics" class="cine-list"></ul>
+      <div id="cineHero">
+        <span id="cineHeroArt"></span>
+        <div><small>ESTA SEMANA</small><strong id="cineHeroTitle"></strong><p id="cineHeroAbout" class="muted"></p>
+          <button id="cineHeroPlay" type="button" class="btn primary">Ver ahora</button></div>
       </div>
-      <h3>Películas y series completas, gratis con anuncios</h3>
+      <div id="cineRows"></div>
+      <p class="muted">Clásicos de uso libre; la mayoría tiene audio o textos en inglés.</p>
+      <h3>Estrenos y películas en español (en sus plataformas oficiales)</h3>
       <div class="cine-links">
         <a class="btn ghost" href="https://pluto.tv/" target="_blank" rel="noopener">Pluto TV</a>
         <a class="btn ghost" href="https://vix.com/" target="_blank" rel="noopener">ViX</a>
@@ -345,6 +347,15 @@
       <button id="radioSave" class="btn primary block">Guardar y escuchar</button>
       <button id="radioCancel" type="button" class="btn ghost block">Cancelar</button>
     </form>
+  </dialog>
+
+  <dialog id="cineDialog" class="sheet" aria-labelledby="cineTitle">
+    <video id="cineVideo" controls playsinline></video>
+    <p id="cineStatus" class="muted" role="status"></p>
+    <h2 id="cineTitle"></h2>
+    <p id="cineAbout" class="muted"></p>
+    <button id="cineFull" type="button" class="btn primary block">Pantalla completa</button>
+    <button id="cineClose" type="button" class="btn ghost block">Cerrar</button>
   </dialog>
 
   <dialog id="statusDialog" class="sheet" aria-label="Estado">
