@@ -371,3 +371,25 @@ body.mixing .radio-bar { display: none; }
 #radioForm label { display: block; margin-bottom: 10px; font-size: .85rem; }
 #radioCheck { margin-bottom: 10px; }
 .radio-grid button.dead { opacity: .45; }
+
+/* cine y estados */
+#view-cine h3 { font-size: .95rem; margin: 18px 0 8px; }
+.cine-grid, .cine-list, .status-grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.cine-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.cine-grid li, .cine-list li, .status-grid li { min-width: 0; }
+.cine-grid button { width: 100%; padding: 0 0 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); overflow: hidden; text-align: left; display: flex; flex-direction: column; gap: 6px; }
+.cine-thumb { display: block; aspect-ratio: 16 / 9; background: var(--raised); }
+.cine-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.cine-grid button > span:last-child { padding: 0 8px; font-size: .76rem; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cine-list { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.cine-list button { width: 100%; height: 100%; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); text-align: left; display: flex; flex-direction: column; gap: 4px; font-size: .8rem; }
+.cine-list button span { color: var(--muted); font-size: .74rem; }
+.cine-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.status-grid { grid-template-columns: repeat(3, 1fr); margin-top: 8px; }
+.status-grid button { position: relative; width: 100%; aspect-ratio: 9 / 14; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--raised); }
+.status-grid img, .status-grid video { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.status-grid b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 1.6rem; text-shadow: 0 0 8px #000; }
+#statusView img, #statusView video { display: block; width: 100%; max-height: 62vh; object-fit: contain; background: #000; border-radius: 12px; }
+.radio-logo { background: linear-gradient(135deg, hsl(var(--hue, 180) 65% 38%), hsl(calc(var(--hue, 180) + 50) 70% 24%)); color: #fff; }
+.radio-logo b { font-size: 1.3rem; }
+.radio-logo small { position: absolute; bottom: 6px; font-size: .6rem; font-weight: 700; letter-spacing: .12em; opacity: .85; }

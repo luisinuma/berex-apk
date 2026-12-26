@@ -48,7 +48,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
-    private static final int PICK_FILES = 1, ASK_MIC = 2, ASK_STORAGE = 3;
+    private static final int PICK_FILES = 1, ASK_MIC = 2, ASK_STORAGE = 3, PICK_STATUS = 4, PICK_STATUS_BUSINESS = 5;
 
     private WebView web;
     private LocalServer server;
@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     private volatile boolean videoPlaying;
     private boolean stopped;
     private PageRadio pageRadio;
+    private Statuses statuses;
 
     /** Para el WebView la pantalla sigue "visible": así no corta la música al apagarse. */
     static class BackgroundWebView extends WebView {
@@ -88,6 +89,7 @@ public class MainActivity extends Activity {
         settings.setDatabaseEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
+        statuses = new Statuses(this);
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Chrome());
@@ -275,6 +277,12 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request == PICK_STATUS || request == PICK_STATUS_BUSINESS) {
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                sendStatuses(data.getData(), request == PICK_STATUS_BUSINESS);
+            }
+            return;
+        }
         if (request != PICK_FILES || fileCallback == null) return;
         Uri[] files = null;
         if (result == RESULT_OK && data != null) {
@@ -300,6 +308,23 @@ public class MainActivity extends Activity {
         micRequest = null;
     }
 
+    /* ---------- estados de WhatsApp ---------- */
+    private void sendStatuses(Uri allowed, boolean business) {
+        new Thread(() -> {
+            String reply;
+            try {
+                boolean wrong = allowed != null && !statuses.allow(allowed, business);
+                JSONObject data = statuses.load();
+                if (wrong) data.put("error", "En esa carpeta no están los estados. Toca Conectar y elige la carpeta .Statuses.");
+                reply = data.toString();
+            } catch (Exception e) {
+                reply = "{\"connected\":false,\"items\":[],\"error\":\"No se pudo leer la carpeta de estados.\"}";
+            }
+            String json = reply;
+            runOnUiThread(() -> web.evaluateJavascript("window.berexStatuses && berexStatuses(" + json + ")", null));
+        }).start();
+    }
+
     /* ---------- guardar en Descargas del celular ---------- */
     private class Bridge {
         @JavascriptInterface public String clipboard() {
@@ -323,6 +348,20 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public void closeStation() {
             runOnUiThread(pageRadio::stop);
+        }
+
+        @JavascriptInterface public void statusLoad() {
+            sendStatuses(null, false);
+        }
+
+        @JavascriptInterface public void statusAllow(boolean business) {
+            runOnUiThread(() -> {
+                try {
+                    startActivityForResult(Statuses.picker(business), business ? PICK_STATUS_BUSINESS : PICK_STATUS);
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "Este celular no permite elegir carpetas.", Toast.LENGTH_LONG).show();
+                }
+            });
         }
 
         @JavascriptInterface public void floatVideo() {

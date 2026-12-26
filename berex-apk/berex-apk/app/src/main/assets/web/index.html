@@ -43,6 +43,8 @@
     <button data-go="home" data-icon="home"><span>Inicio</span></button>
     <button data-go="videos" data-icon="video"><span>YouTube sin anuncios</span></button>
     <button data-go="radio" data-icon="radio"><span>Radios del Perú</span></button>
+    <button data-go="cine" data-icon="film"><span>Cine y series</span></button>
+    <button data-go="status" data-icon="status"><span>Estados de WhatsApp</span></button>
     <button data-go="dj" data-icon="headphones"><span>Auto DJ</span></button>
     <button data-go="batch" data-icon="layers"><span>Descarga por lotes</span></button>
     <button data-go="more" data-icon="help"><span>Cómo empezar</span></button>
@@ -154,8 +156,8 @@
         <ol><li>Toca <b>Videos</b> y escribe el nombre del artista o del video.</li><li>Toca la imagen para verlo sin anuncios.</li><li>Toca <b>Descargar</b> y elige MP3 o MP4.</li></ol>
         <button type="button" class="btn ghost" data-go="videos">Ir a Videos</button></details>
       <details class="card guide"><summary><b class="g-whatsapp" data-icon="phone"></b>WhatsApp Status<span>Cómo empezar</span></summary>
-        <p class="muted">Una app web no puede leer los estados de tu celular. Hazlo así, en Android:</p>
-        <ol><li>Mira el estado completo en WhatsApp.</li><li>Abre tu administrador de archivos y activa "Mostrar archivos ocultos".</li><li>Entra a Android › media › com.whatsapp › WhatsApp › Media › .Statuses.</li><li>Copia el archivo a tu galería. Pide permiso a su autor antes de compartirlo.</li></ol></details>
+        <ol><li>Mira el estado en WhatsApp.</li><li>Entra a <b>Estados</b> en esta app.</li></ol>
+        <button type="button" class="btn ghost" data-go="status">Ver mis estados</button></details>
       <details class="card guide"><summary><b class="g-tiktok" data-icon="music"></b>TikTok<span>Cómo empezar</span></summary>
         <ol><li>En TikTok toca <b>Compartir › Copiar enlace</b>.</li><li>En Inicio toca <b>Pegar</b>.</li><li>Descarga. La opción sin marca de agua está en "Opciones avanzadas".</li></ol>
         <a class="btn ghost" href="https://www.tiktok.com/" target="_blank" rel="noopener">Abrir TikTok</a></details>
@@ -264,6 +266,54 @@
       <p id="historyEmpty" class="empty">No hay elementos que mostrar.</p>
       <button id="clearHistory" class="btn danger block">Borrar historial</button>
     </section>
+    <!-- CINE -->
+    <section id="view-cine" class="view" hidden>
+      <h2>Cine y series</h2>
+      <div id="cineChips" class="radio-chips">
+        <button type="button" data-genre="estrenos" aria-pressed="true">Estrenos</button>
+        <button type="button" data-genre="terror" aria-pressed="false">Terror</button>
+        <button type="button" data-genre="accion" aria-pressed="false">Acción</button>
+        <button type="button" data-genre="comedia" aria-pressed="false">Comedia</button>
+        <button type="button" data-genre="drama" aria-pressed="false">Drama</button>
+        <button type="button" data-genre="animacion" aria-pressed="false">Animación</button>
+        <button type="button" data-genre="series" aria-pressed="false">Series</button>
+      </div>
+      <h3>Tráilers de la semana</h3>
+      <p id="cineNote" class="muted" role="status"></p>
+      <ul id="cineTrailers" class="cine-grid"></ul>
+      <div id="cineClassicsBox">
+        <h3>Películas completas: clásicos libres</h3>
+        <ul id="cineClassics" class="cine-list"></ul>
+      </div>
+      <h3>Películas y series completas, gratis con anuncios</h3>
+      <div class="cine-links">
+        <a class="btn ghost" href="https://pluto.tv/" target="_blank" rel="noopener">Pluto TV</a>
+        <a class="btn ghost" href="https://vix.com/" target="_blank" rel="noopener">ViX</a>
+        <a class="btn ghost" href="https://watch.plex.tv/" target="_blank" rel="noopener">Plex</a>
+      </div>
+    </section>
+
+    <!-- ESTADOS DE WHATSAPP -->
+    <section id="view-status" class="view" hidden>
+      <h2>Estados de WhatsApp</h2>
+      <div id="statusConnect" class="card" hidden>
+        <p>Se autoriza una sola vez. En la pantalla que se abre toca <b>Usar esta carpeta</b> y luego <b>Permitir</b>.</p>
+        <button id="statusAllow" type="button" class="btn primary block">Conectar WhatsApp</button>
+        <button id="statusBusiness" type="button" class="btn ghost block">Conectar WhatsApp Business</button>
+      </div>
+      <p id="statusNote" class="muted" role="status"></p>
+      <div id="statusTools" hidden>
+        <div id="statusChips" class="radio-chips">
+          <button type="button" data-kind="all" aria-pressed="true">Todos</button>
+          <button type="button" data-kind="image" aria-pressed="false">Fotos</button>
+          <button type="button" data-kind="video" aria-pressed="false">Videos</button>
+          <button id="statusRefresh" type="button">Actualizar</button>
+          <button id="statusOther" type="button">Conectar otro</button>
+        </div>
+      </div>
+      <ul id="statusGrid" class="status-grid"></ul>
+    </section>
+
     <!-- RADIOS DEL PERÚ -->
     <section id="view-radio" class="view" hidden>
       <h2>Radios del Perú</h2>
@@ -297,6 +347,13 @@
     </form>
   </dialog>
 
+  <dialog id="statusDialog" class="sheet" aria-label="Estado">
+    <div id="statusView"></div>
+    <p class="muted">Pide permiso a su autor antes de compartirlo.</p>
+    <button id="statusSave" type="button" class="btn primary block">Guardar en mi celular</button>
+    <button id="statusClose" type="button" class="btn ghost block">Cerrar</button>
+  </dialog>
+
   <div id="radioBar" class="radio-bar" hidden>
     <span id="radioArt"></span>
     <div class="radio-info"><strong id="radioName"></strong><span id="radioState" role="status"></span></div>
@@ -311,10 +368,10 @@
     <button data-go="home" class="active" data-icon="home"><span>Inicio</span></button>
     <button data-go="videos" data-icon="video"><span>Videos</span></button>
     <button data-go="radio" data-icon="radio"><span>Radios</span></button>
+    <button data-go="cine" data-icon="film"><span>Cine</span></button>
+    <button data-go="status" data-icon="status"><span>Estados</span></button>
     <button data-go="dj" data-icon="headphones"><span>Auto DJ</span></button>
-    <button data-go="batch" data-icon="layers"><span>Lotes</span></button>
     <button data-go="downloads" data-icon="download"><span>Descargas</span><i id="badge" hidden>0</i></button>
-    <button data-go="vault" data-icon="lock"><span>Bóveda</span></button>
   </nav>
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle">
@@ -383,6 +440,8 @@
   <script src="mixer.js" defer></script>
   <script src="fx.js" defer></script>
   <script src="radio.js" defer></script>
+  <script src="cine.js" defer></script>
+  <script src="estados.js" defer></script>
   <script src="android.js" defer></script>
 </body>
 </html>

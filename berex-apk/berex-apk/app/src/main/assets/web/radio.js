@@ -22,13 +22,13 @@
     ['rtvtotal', 'RTV Total 98.3', 'Yurimaguas', 'https://zeno.fm/radio/rtv-total-en-vivo/'],
     ['uranio', 'Uranio Radio 101.3', 'Yurimaguas', 'https://uranioradio.com/'],
     ['amazonia', 'Radio Amazonía 100.1', 'Yurimaguas', 'https://www.radioamazoniayurimaguas.com/'],
-    ['lagunas', 'Radio Oriente Lagunas', 'Lagunas', 'https://app3.roriente.org/'],
-    ['sanlorenzo', 'Radio Oriente San Lorenzo', 'San Lorenzo', 'https://app2.roriente.org/'],
+    ['lagunas', 'Radio Oriente Lagunas', 'Lagunas', 'https://app3.roriente.org/', 'http://app.roriente.org/'], // 5.º dato: de dónde sale el logo
+    ['sanlorenzo', 'Radio Oriente San Lorenzo', 'San Lorenzo', 'https://app2.roriente.org/', 'http://app.roriente.org/'],
     ['ondat', 'Radio Onda T', 'Loreto', 'https://ondat.multiserviciospc911.com/'],
     ['caynarachi', 'La Voz del Caynarachi', 'San Martín', 'https://lvc.multiserviciospc911.com/']
   ];
   const found = store.get('berex.radio.found', {}); // direcciones de audio ya encontradas
-  const local = LOCAL.map(([key, name, state, page]) => ({ id: 'local-' + key, name, state, page, url: found['local-' + key] || '', logo: '', region: 'selva' }));
+  const local = LOCAL.map(([key, name, state, page, art]) => ({ id: 'local-' + key, name, state, page, art, url: found['local-' + key] || '', logo: '', region: 'selva' }));
 
   const plain = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -128,9 +128,12 @@
   }
 
   function logo(station) {
-    const box = el('span', { className: 'radio-logo' }, el('b', { textContent: station.name.replace(/^radio\s+/i, '').slice(0, 2).toUpperCase() }));
+    // sin imagen: ficha de color propia de cada emisora
+    const short = station.name.replace(/^(la\s+)?radio\s+/i, '');
+    const box = el('span', { className: 'radio-logo' }, el('b', { textContent: short.slice(0, 2).toUpperCase() }), el('small', { textContent: 'RADIO' }));
+    box.style.setProperty('--hue', [...station.name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7));
     // primero la imagen directa; si no abre, la app la busca (también en la página de la emisora)
-    const home = station.page || station.home || '';
+    const home = station.art || station.page || station.home || '';
     const search = station.logo || home ? `/api/logo?u=${encodeURIComponent(station.logo)}&page=${encodeURIComponent(home)}` : '';
     if (search) box.append(el('img', {
       src: station.logo || search, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
