@@ -263,6 +263,15 @@
         <label class="btn accent block filebtn" data-icon="plus"><span>Añadir MP3 o MP4 de mi celular</span>
         <input id="djFiles" type="file" accept="audio/*,video/*,.mp3,.m4a,.mp4" multiple hidden>
       </label>
+      <section class="card sc" aria-label="Música de SoundCloud">
+        <h3>SoundCloud</h3>
+        <form id="scForm" class="sc-form">
+          <input id="scQuery" type="search" placeholder="Artista, canción o enlace" aria-label="Buscar en SoundCloud" autocomplete="off">
+          <button class="btn primary">Buscar</button>
+        </form>
+        <p id="scNote" class="muted" role="status"></p>
+        <ul id="scList" class="list"></ul>
+      </section>
       <ul id="djList" class="list"></ul>
       <p id="djEmpty" class="empty">Añade canciones o videos de tu celular. Quedan guardadas aquí y suenan sin internet.</p>
       </div>
@@ -443,7 +452,16 @@
           <button id="statusOther" type="button">Conectar otro</button>
         </div>
       </div>
-      <p class="muted">Salen las fotos y videos que WhatsApp ya descargó. Si falta uno, ábrelo en WhatsApp y vuelve aquí: aparece solo. Los estados de solo texto o de voz no se muestran.</p>
+      <div class="card">
+        <p><b>Para que no sepan que viste su estado</b></p>
+        <ol>
+          <li>En WhatsApp entra a <b>Ajustes › Privacidad</b>.</li>
+          <li>Apaga <b>Confirmaciones de lectura</b>.</li>
+          <li>Recién ahí abre en <b>Novedades</b> el estado que quieres guardar.</li>
+          <li>Vuelve aquí: aparecen solos y puedes guardarlos.</li>
+        </ol>
+        <p class="muted">Con eso apagado tampoco verás quién vio tus estados ni los checks azules en tus chats. Si lo vuelves a activar antes de 24 horas, podrían ver que lo viste. La app solo muestra fotos y videos que WhatsApp ya descargó; si falta uno, ábrelo en WhatsApp (ya sin que te vean).</p>
+      </div>
       <ul id="statusGrid" class="status-grid"></ul>
     </section>
 
@@ -588,6 +606,7 @@
   <script src="autoDjEngine.js" defer></script>
   <script src="fotos.js" defer></script>
   <script src="dj.js" defer></script>
+  <script src="soundcloud.js" defer></script>
   <script src="mixer.js" defer></script>
   <script src="fx.js" defer></script>
   <script src="radio.js" defer></script>

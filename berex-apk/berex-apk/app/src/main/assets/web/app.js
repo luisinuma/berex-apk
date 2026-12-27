@@ -9,7 +9,8 @@ const QUALITIES = {
 };
 const PLATFORMS = {
   youtube: ['youtube.com', 'youtu.be'], facebook: ['facebook.com', 'fb.watch'],
-  instagram: ['instagram.com'], tiktok: ['tiktok.com'], pinterest: ['pinterest.com', 'pin.it']
+  instagram: ['instagram.com'], tiktok: ['tiktok.com'], pinterest: ['pinterest.com', 'pin.it'],
+  soundcloud: ['soundcloud.com']
 };
 const HISTORY_KEY = 'berex.history';
 const MAX_PARALLEL = 2;
@@ -155,7 +156,7 @@ function onUrlInput() {
 async function analyze() {
   const url = $('#url').value.trim();
   const platform = detect(url);
-  if (!platform) return toast('Pega un enlace de YouTube, Facebook, Instagram, TikTok o Pinterest.', true);
+  if (!platform) return toast('Pega un enlace de YouTube, Facebook, Instagram, TikTok, Pinterest o SoundCloud.', true);
 
   const button = $('#infoBtn');
   button.disabled = true;

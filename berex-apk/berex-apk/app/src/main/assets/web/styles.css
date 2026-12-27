@@ -560,3 +560,11 @@ dialog.dlwin { width: min(92vw, 340px); }
 .artist-pick { position: absolute; top: 8px; right: 8px; border: 0; padding: 5px 10px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: #fff; background: #000a; cursor: pointer; }
 /* miniatura de cada canción en la lista del Auto DJ */
 #djList .thumb { flex: none; width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; color: #fff; background: hsl(var(--h, 220) 55% 34%) center / cover no-repeat; }
+/* SoundCloud dentro del Auto DJ */
+.sc h3 { margin: 0 0 8px; color: #ff7a2f; }
+.sc-form { display: flex; gap: 8px; }
+.sc-form input { flex: 1; min-width: 0; }
+.sc-item { display: flex; align-items: center; gap: 10px; }
+.sc-item img, .sc-item i { flex: none; width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: #ff7a2f33; }
+.sc-item div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sc-item p { margin: 2px 0 0; }

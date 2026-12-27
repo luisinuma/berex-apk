@@ -17,7 +17,7 @@ public final class LocalServer {
 
     private static final int PAGE = 20;
     private static final long FILE_TTL = 6L * 60 * 60 * 1000;
-    private static final String[] HOSTS = {"youtube.com", "youtu.be", "facebook.com", "fb.watch", "instagram.com", "tiktok.com", "pinterest.com", "pin.it"};
+    private static final String[] HOSTS = {"youtube.com", "youtu.be", "facebook.com", "fb.watch", "instagram.com", "tiktok.com", "pinterest.com", "pin.it", "soundcloud.com"};
 
     private final Engine engine;
     private final Web web;
@@ -366,9 +366,26 @@ public final class LocalServer {
     private void search(Request r, OutputStream out) throws Exception {
         String q = words(r);
         if (q == null) { json(out, 400, new JSONObject().put("error", "Escribe qué quieres buscar.")); return; }
+        if ("soundcloud".equals(r.query.get("source"))) { soundcloud(q, out); return; }
         boolean lists = "lists".equals(r.query.get("kind"));
         listing(r, out, searchUrl(q, lists ? "EgIQAw%3D%3D" : "EgIQAQ%3D%3D"), lists ? "list" : "video",
                 token -> youtube.search(q, lists ? "EgIQAw==" : "EgIQAQ==", token));
+    }
+
+    // Canciones de SoundCloud (para el Auto DJ).
+    private void soundcloud(String q, OutputStream out) throws Exception {
+        JSONArray entries = query("scsearch20:" + q, "--flat-playlist", "--yes-playlist").optJSONArray("entries");
+        JSONArray items = new JSONArray();
+        for (int i = 0; entries != null && i < entries.length(); i++) {
+            JSONObject e = entries.optJSONObject(i);
+            if (e == null) continue;
+            String url = str(e, "webpage_url").startsWith("https://soundcloud.com/") ? str(e, "webpage_url") : str(e, "url");
+            if (validUrl(url) == null) continue;
+            items.put(new JSONObject().put("url", url)
+                    .put("title", str(e, "title").isEmpty() ? "Canción de SoundCloud" : str(e, "title"))
+                    .put("uploader", str(e, "uploader")).put("duration", e.optDouble("duration", 0)).put("thumbnail", thumbOf(e)));
+        }
+        json(out, 200, new JSONObject().put("items", items));
     }
 
     private void channel(Request r, OutputStream out) throws Exception {
