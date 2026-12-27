@@ -254,6 +254,8 @@ window.DJ = (() => {
     $('#djTime').textContent = deck && Number.isFinite(duration) ? `${clock(deck.media.currentTime)} / ${clock(duration)}` : '';
     paintPlates();
     paintBoard();
+    // la foto cambia a mitad de la mezcla, cuando la nueva canción toma el mando
+    window.ArtistPhoto?.show(old && progress < 0.5 ? old.track : deck?.track || null);
   }
 
   function paint() {

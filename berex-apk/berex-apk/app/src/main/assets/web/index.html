@@ -213,6 +213,13 @@
           <button type="button" data-mode="energia">Energía</button>
         </div>
         <div id="djStage" class="stage"></div>
+        <figure id="djArtist" class="artist" hidden>
+          <img id="artistBack" alt="" aria-hidden="true">
+          <img id="artistImg" alt="Foto del artista">
+          <span id="artistInitial" class="initial" aria-hidden="true"></span>
+          <figcaption><strong id="artistName"></strong><small id="artistCredit"></small></figcaption>
+          <label class="artist-pick"><span id="artistPickText">Poner foto</span><input id="artistFile" type="file" accept="image/*" hidden></label>
+        </figure>
         <div class="plates">
           <div id="plateA" class="plate a">
             <strong>Plato A</strong><small>libre</small>
@@ -436,6 +443,7 @@
           <button id="statusOther" type="button">Conectar otro</button>
         </div>
       </div>
+      <p class="muted">Salen las fotos y videos que WhatsApp ya descargó. Si falta uno, ábrelo en WhatsApp y vuelve aquí: aparece solo. Los estados de solo texto o de voz no se muestran.</p>
       <ul id="statusGrid" class="status-grid"></ul>
     </section>
 
@@ -578,6 +586,7 @@
   <script src="tracks.js" defer></script>
   <script src="app.js" defer></script>
   <script src="autoDjEngine.js" defer></script>
+  <script src="fotos.js" defer></script>
   <script src="dj.js" defer></script>
   <script src="mixer.js" defer></script>
   <script src="fx.js" defer></script>

@@ -2,7 +2,7 @@
 // Estados de WhatsApp dentro de la app. Solo en el celular: Android entrega los archivos.
 (() => {
   const app = window.Android?.statusLoad ? window.Android : null;
-  let kind = 'all', items = [];
+  let kind = 'all', items = [], shown = null;
 
   function render() {
     const list = items.filter(i => kind === 'all' || i.video === (kind === 'video'));
@@ -22,6 +22,9 @@
   }
 
   window.berexStatuses = data => {
+    const list = data.items.map(i => i.url + i.time).join('|');
+    if (data.connected && !data.error && list === shown) return; // nada nuevo: la pantalla no parpadea
+    shown = list;
     items = data.items;
     $('#statusConnect').hidden = data.connected;
     $('#statusTools').hidden = !data.connected;
@@ -39,17 +42,22 @@
     app.statusLoad();
   }
 
+  // La app no avisa al volver de WhatsApp: mientras se ve esta pantalla se vuelve a mirar la carpeta.
+  function watch() {
+    if (app && !$('#view-status').hidden && !$('#statusTools').hidden && $('#statusConnect').hidden && !$('#statusDialog').open) app.statusLoad();
+  }
+  setInterval(watch, 5000);
+  window.addEventListener('focus', watch);
   for (const button of $$('[data-go="status"]')) button.addEventListener('click', refresh);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#view-status').hidden) refresh(); });
   $('#statusAllow').onclick = () => app.statusAllow(false);
   $('#statusBusiness').onclick = () => app.statusAllow(true);
-  $('#statusRefresh').onclick = refresh;
+  $('#statusRefresh').onclick = () => { shown = null; refresh(); };
   $('#statusOther').onclick = () => { $('#statusConnect').hidden = false; };
   $('#statusClose').onclick = () => $('#statusDialog').close();
   $('#statusDialog').addEventListener('close', () => { $('#statusView video')?.pause(); $('#statusView').replaceChildren(); });
-  for (const chip of $$('#statusChips button')) chip.onclick = () => {
+  for (const chip of $$('#statusChips button[data-kind]')) chip.onclick = () => {
     kind = chip.dataset.kind;
-    $$('#statusChips button').forEach(c => c.setAttribute('aria-pressed', String(c === chip)));
+    $$('#statusChips button[data-kind]').forEach(c => c.setAttribute('aria-pressed', String(c === chip)));
     render();
   };
 })();

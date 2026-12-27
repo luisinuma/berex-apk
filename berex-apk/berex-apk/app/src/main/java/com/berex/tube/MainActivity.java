@@ -303,8 +303,10 @@ public class MainActivity extends Activity {
         @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
             if (fileCallback != null) fileCallback.onReceiveValue(null);
             fileCallback = callback;
+            String[] asked = params.getAcceptTypes(); // fotos para "Poner foto"; si no, audio y video
+            boolean pictures = asked.length > 0 && asked[0].startsWith("image/");
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*"})
+                    .putExtra(Intent.EXTRA_MIME_TYPES, pictures ? new String[]{"image/*"} : new String[]{"audio/*", "video/*"})
                     .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
             try {
                 startActivityForResult(pick, PICK_FILES);
