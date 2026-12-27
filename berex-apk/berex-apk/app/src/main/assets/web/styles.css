@@ -185,7 +185,7 @@ summary .ic { display: inline-block; vertical-align: -4px; margin-right: 8px; co
   background: linear-gradient(#171c26, #0d1016); border: 1px solid #262e3c; user-select: none;
   grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr) 34px;
   grid-template-areas: "headA headA headB headB" "waves waves waves waves" "tempoA jogA jogB tempoB" "center center center center"
-    "cross cross cross cross" "playA playA playB playB" "padsA padsA padsB padsB" "eqA eqA eqB eqB" "fx fx fx fx"; }
+    "cross cross cross cross" "playA playA playB playB" "padsA padsA padsB padsB" "eqA eqA eqB eqB" "djfx djfx djfx djfx" "fx fx fx fx"; }
 .deck { display: contents; --deck: #e9b64a; }
 .deck.b { --deck: #27c4c9; }
 .mixer button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; color: #e9eef5;
@@ -311,7 +311,7 @@ summary .ic { display: inline-block; vertical-align: -4px; margin-right: 8px; co
 @media (min-width: 640px) {
   .mixer { grid-template-columns: 38px minmax(0, 1fr) 128px minmax(0, 1fr) 38px;
     grid-template-areas: "headA headA . headB headB" "waves waves waves waves waves" "tempoA jogA center jogB tempoB"
-      "playA playA cross playB playB" "padsA padsA . padsB padsB" "eqA eqA . eqB eqB" "fx fx fx fx fx"; }
+      "playA playA cross playB playB" "padsA padsA . padsB padsB" "eqA eqA . eqB eqB" "djfx djfx djfx djfx djfx" "fx fx fx fx fx"; }
   .mixer button.round { width: 56px; }
   body:has(#djManual:not([hidden])) main { max-width: 920px; }
 }
@@ -575,3 +575,27 @@ dialog.dlwin { width: min(92vw, 340px); }
 body.mixing .mixer .exit-full { display: block; position: fixed; z-index: 9; top: calc(6px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
   min-height: 38px; padding: 6px 16px; border: 2px solid #fff; border-radius: 999px; background: #d92d3a; color: #fff; font-weight: 800; }
 body.mixing .mixer { padding-top: 50px; }
+#djListHead { margin-top: 12px; }
+#djListHead[hidden], #djList[hidden] { display: none; }
+/* Efectos de consola (Auto DJ y Mi mix) */
+.djfx { grid-area: djfx; min-width: 0; padding: 10px 8px; border-radius: 14px; border: 1px solid #38425a; color: #e9eef5; user-select: none;
+  background: radial-gradient(120% 90% at 50% 0, #222b40, #0a0d14 70%); }
+#autoFx { margin-top: 10px; }
+.djfx-head, .djfx-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.djfx-head b { letter-spacing: .28em; font-size: .72rem; color: #cfd8e6; }
+.djfx span[role="group"] { display: inline-flex; gap: 4px; }
+.djfx span button { min-height: 32px; min-width: 40px; padding: 4px 10px; font-size: .68rem; font-weight: 700; color: #e9eef5; border: 1px solid #3a4456; border-radius: 10px; background: #212835; }
+.djfx span button[data-side][aria-pressed="true"] { border-color: transparent; color: #10141b; background: #e9b64a; }
+.djfx span button[data-side="1"][aria-pressed="true"] { background: #27c4c9; }
+.djfx span button[data-beats][aria-pressed="true"] { background: #e9eef5; color: #10141b; }
+.djfx-pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin: 10px 0; }
+#mixFx .djfx-pads { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.djfx .djfx-pads button { min-width: 0; min-height: 52px; padding: 2px; border-radius: 12px; border: 2px solid var(--c); font-size: .6rem; font-weight: 800; letter-spacing: .02em; color: #fff;
+  background: radial-gradient(90% 90% at 50% 100%, color-mix(in srgb, var(--c) 45%, transparent), #12161f 75%);
+  box-shadow: 0 0 9px color-mix(in srgb, var(--c) 40%, transparent); }
+.djfx .djfx-pads button:active, .djfx .djfx-pads button[aria-pressed="true"] { background: var(--c); color: #0b0e15; box-shadow: 0 0 18px 3px var(--c); }
+.djfx .djfx-pads button[aria-pressed="true"] { animation: djfxPulse .8s ease-in-out infinite alternate; }
+.djfx-row label { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 120px; margin: 0; font-size: .64rem; }
+.djfx .djfx-level { flex: 1; width: 100%; min-width: 0; min-height: 0; padding: 0; margin: 0; border: 0; background: none; accent-color: #27c4c9; }
+@keyframes djfxPulse { to { filter: brightness(1.25); } }
+@media (prefers-reduced-motion: reduce) { .djfx .djfx-pads button[aria-pressed="true"] { animation: none; } }

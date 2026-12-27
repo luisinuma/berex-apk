@@ -252,6 +252,7 @@
           <button id="djRepeat" type="button" class="btn ghost" aria-label="Repetir" data-icon="repeat"></button>
         </div>
         <button id="djMixNow" type="button" class="btn mix-now" data-icon="sliders"><span>Mezclar ya</span></button>
+        <section id="autoFx" class="djfx" aria-label="Efectos del Auto DJ"></section>
       </div>
         <label class="btn accent block filebtn" data-icon="plus"><span>Añadir MP3 o MP4 de mi celular</span>
         <input id="djFiles" type="file" accept="audio/*,video/*,.mp3,.m4a,.mp4" multiple hidden>
@@ -265,7 +266,8 @@
         <p id="scNote" class="muted" role="status"></p>
         <ul id="scList" class="list"></ul>
       </section>
-      <ul id="djList" class="list"></ul>
+      <div id="djListHead" class="plate-head" hidden><h3 id="djListTitle">Tu lista</h3><button type="button" id="djListToggle" class="btn ghost" aria-expanded="false">Ver lista</button></div>
+      <ul id="djList" class="list" hidden></ul>
       <p id="djEmpty" class="empty">Añade canciones o videos de tu celular. Quedan guardadas aquí y suenan sin internet.</p>
       </div>
       <div id="djManual" hidden>
@@ -286,6 +288,7 @@
             <b id="recTime"></b>
           </div>
           <label class="cross">A<input id="xfader" type="range" min="0" max="100" value="50" aria-label="Mezclador entre plato A y B">B</label>
+          <section id="mixFx" class="djfx" aria-label="Efectos de Mi mix"></section>
           <div class="fxbox">
             <div class="talk">
               <button id="talkBtn" type="button" aria-pressed="false" data-icon="mic"><span>Hablar</span></button>
@@ -597,6 +600,7 @@
   <script src="effects.js" defer></script>
   <script src="tracks.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="djfx.js" defer></script>
   <script src="autoDjEngine.js" defer></script>
   <script src="fotos.js" defer></script>
   <script src="dj.js" defer></script>

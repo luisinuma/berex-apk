@@ -704,6 +704,12 @@
           // el limitador del navegador sube el volumen al compensar: se baja un poco después
           limiter.connect(new GainNode(ctx, { gain: 0.8 })).connect(this.analyser).connect(ctx.destination);
           this.master = limiter;
+          if (window.DeckFx) { // efectos de consola: toman toda la mezcla antes del limitador
+            this.fx = window.DeckFx(ctx);
+            this.master = new GainNode(ctx);
+            this.master.connect(this.fx.input);
+            this.fx.output.connect(limiter);
+          }
           ctx.onstatechange = () => { if (ctx.state !== 'running' && !this.sleeping) ctx.resume().catch(() => {}); };
           this.ctx = ctx;
         }

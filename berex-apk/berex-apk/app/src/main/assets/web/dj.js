@@ -13,6 +13,12 @@ window.DJ = (() => {
   engine.shuffle = store.get('berex.dj.shuffle', false);
   engine.repeat = store.get('berex.dj.repeat', true);
 
+  const fxPanel = FxPanel($('#autoFx'), {
+    unit: () => engine.fx,
+    tempo: () => (engine.deck?.track.info?.bpm || 0) * (engine.deck?.media.playbackRate || 1),
+    check: () => (engine.playing() && engine.fx ? '' : 'Pon a sonar el Auto DJ y vuelve a tocar.')
+  });
+
   let duck = 1, low = 1; // baja la música con la voz y con los spots
   let speaking = 0;      // número del anuncio en curso
   let speakTimer = null;
@@ -93,7 +99,23 @@ window.DJ = (() => {
 
   const bare = name => name.replace(/\.[^.]+$/, '');
 
+  // La misma canción ("tema", "tema (1)") va una sola vez: así no sale en los dos platos.
+  const songKey = name => name.toLowerCase().replace(/[_\s]+/g, ' ').replace(/\s*\(\d+\)$/, '').trim();
+  const has = name => engine.tracks.some(t => songKey(t.name) === songKey(name));
+  let copies = []; // repetidas de antes: siguen guardadas, pero no se muestran ni suenan
+
+  function unique(saved) {
+    const mine = [...store.get('berex.mix.A', []), ...store.get('berex.mix.B', [])]; // mejor la que ya está en Mi mix
+    const rank = t => (mine.includes(t.id) ? mine.indexOf(t.id) : mine.length);
+    const kept = new Map();
+    for (const t of [...saved].sort((a, b) => rank(a) - rank(b))) if (!kept.has(songKey(t.name))) kept.set(songKey(t.name), t);
+    const keep = new Set(kept.values());
+    copies = saved.filter(t => !keep.has(t));
+    return saved.filter(t => keep.has(t));
+  }
+
   async function add(name, blob, type, art) {
+    if (has(bare(name))) return false;
     const track = { name: bare(name), type, blob, ...(art && { art }) };
     try {
       track.id = await inStore('readwrite', s => s.add(track));
@@ -104,6 +126,7 @@ window.DJ = (() => {
     engine.add(track);
     render();
     window.ArtistPhoto?.prepare([track]);
+    return true;
   }
 
   // El análisis se guarda con la canción, para hacerlo una sola vez.
@@ -115,15 +138,18 @@ window.DJ = (() => {
 
   async function addFiles(files) {
     const media = [...files].filter(f => /^(audio|video)\//.test(typeOf(f)));
-    for (const file of media) await add(file.name, file, typeOf(file));
-    toast(media.length ? `Añadidas: ${media.length}` : 'Elige archivos de audio o video.', !media.length);
+    let added = 0;
+    for (const file of media) if (await add(file.name, file, typeOf(file))) added++;
+    const again = media.length - added;
+    if (added) foldList(true);
+    toast(!media.length ? 'Elige archivos de audio o video.' : [added && `Añadidas: ${added}`, again && `Ya estaban: ${again}`].filter(Boolean).join(' · '), !media.length);
   }
 
   // Desde una descarga: con su portada y sin repetir. "auto" es cuando entra sola al terminar de bajar.
   const adding = new Set();
   async function addFromUrl(url, name, picture, auto) {
-    const key = bare(name);
-    if (adding.has(key) || engine.tracks.some(t => t.name === key)) { if (!auto) toast('Ya está en el Auto DJ.'); return; }
+    const key = songKey(bare(name));
+    if (adding.has(key) || has(bare(name))) { if (!auto) toast('Ya está en el Auto DJ.'); return; }
     adding.add(key);
     try {
       const res = await fetch(url);
@@ -141,7 +167,12 @@ window.DJ = (() => {
     render();
     window.Mixer?.forget(track);
     window.ArtistPhoto?.forget(track);
-    try { await inStore('readwrite', s => s.delete(track.id)); } catch { /* solo estaba en memoria */ }
+    // al quitarla se van también sus copias escondidas, para que no vuelva a aparecer
+    const twins = copies.filter(t => songKey(t.name) === songKey(track.name));
+    copies = copies.filter(t => !twins.includes(t));
+    for (const { id } of [track, ...twins]) {
+      try { await inStore('readwrite', s => s.delete(id)); } catch { /* solo estaba en memoria */ }
+    }
   }
 
   // Antes de que suene el Auto DJ se callan el reproductor y los platos manuales.
@@ -271,6 +302,8 @@ window.DJ = (() => {
   }
 
   function paint() {
+    // el roll repite un tramo: en pausa se apaga para que no siga sonando
+    if (!engine.playing() && engine.fx?.active() === 'roll') { engine.fx.set(''); fxPanel.paint(); }
     const playing = engine.playing(), deck = engine.deck;
     UI.set($('#djPlay'), playing ? 'pause' : 'play');
     $('#djTitle').textContent = deck ? deck.track.name : 'Auto DJ';
@@ -300,11 +333,13 @@ window.DJ = (() => {
       listed = order;
       $('#djList').replaceChildren(...engine.tracks.map(track => el('li', { className: 'item track' },
         el('button', { type: 'button', className: 'name', innerHTML: UI.icon(track.type.startsWith('video') ? 'film' : 'music'),
-          onclick: () => start(() => engine.choose(track)) }, el('span', { textContent: track.name }), el('em', { title: 'Plato, BPM, clave y duración' })),
+          onclick: () => { foldList(true); start(() => engine.choose(track)); } }, el('span', { textContent: track.name }), el('em', { title: 'Plato, BPM, clave y duración' })),
         el('button', { type: 'button', className: 'btn ghost', innerHTML: UI.icon('close'), ariaLabel: 'Quitar ' + track.name, onclick: () => remove(track) }))));
       [...$('#djList').children].forEach((row, i) => window.ArtistPhoto?.decorate(engine.tracks[i], row.firstElementChild));
     }
     $('#djEmpty').hidden = engine.tracks.length > 0;
+    $('#djListHead').hidden = !engine.tracks.length;
+    $('#djListTitle').textContent = `Tu lista (${engine.tracks.length})`;
     paint();
     // si antes mandaba la radio o un video, los controles de bloqueo vuelven al Auto DJ
     if (engine.playing() && navigator.mediaSession?.metadata?.artist !== OWNER) setSession(engine.deck.track);
@@ -323,6 +358,15 @@ window.DJ = (() => {
     const count = Math.floor(AutoDj.beatPosition(info, deck.media.currentTime) + 0.05);
     [...$('#djBeats').children].forEach((dot, i) => dot.classList.toggle('on', i === ((count % 4) + 4) % 4));
   }, 100);
+
+  // La lista se pliega cuando ya elegiste; se abre con "Ver lista".
+  function foldList(on) {
+    $('#djList').hidden = on;
+    $('#djListToggle').textContent = on ? 'Ver lista' : 'Ocultar';
+    $('#djListToggle').setAttribute('aria-expanded', String(!on));
+  }
+  $('#djListToggle').onclick = () => foldList(!$('#djList').hidden);
+  foldList(true);
 
   $('#djFiles').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
   $('#djPlay').onclick = toggle;
@@ -345,16 +389,15 @@ window.DJ = (() => {
 
   render();
   inStore('readonly', s => s.getAll()).then(saved => {
-    engine.load([...saved, ...engine.tracks.filter(t => !saved.some(s => s.id === t.id))]);
+    engine.load([...unique(saved), ...engine.tracks.filter(t => !saved.some(s => s.id === t.id))]);
     if (engine.tracks.every(t => t.info?.v === AutoDj.VERSION)) engine.arrange();
     render();
-    window.ArtistPhoto?.prepare(saved);
+    window.ArtistPhoto?.prepare(engine.tracks);
   }).catch(() => {});
 
   async function addBlob(name, blob, type) {
-    await add(name, blob, type);
-    toast('Guardado en Mi música.');
+    toast((await add(name, blob, type)) ? 'Guardado en Mi música.' : 'Ya está en Mi música.');
   }
 
-  return { pause, addFromUrl, addFiles, addBlob, remove, tracks: () => engine.tracks, speak, timeWords, duck: on => { low = on ? 0.2 : 1; applyVolume(); }, playing: () => engine.playing(), rest: () => engine.sleep() };
+  return { songKey, pause, addFromUrl, addFiles, addBlob, remove, tracks: () => engine.tracks, speak, timeWords, duck: on => { low = on ? 0.2 : 1; applyVolume(); }, playing: () => engine.playing(), rest: () => engine.sleep() };
 })();

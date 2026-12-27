@@ -98,7 +98,9 @@ window.Mixer = (() => {
       invert.connect(n.karaoke);
       source.connect(bass).connect(n.karaoke);
       n.karaoke.connect(n.low);
-      n.low.connect(n.mid).connect(n.high).connect(n.lowpass).connect(n.highpass).connect(n.vol).connect(n.cross).connect(music);
+      n.fx = DeckFx(ctx); // efectos de consola, entre el filtro y el volumen
+      n.low.connect(n.mid).connect(n.high).connect(n.lowpass).connect(n.highpass).connect(n.fx.input);
+      n.fx.output.connect(n.vol).connect(n.cross).connect(music);
       n.highpass.connect(n.send).connect(n.delay).connect(n.vol);
       n.delay.connect(feedback).connect(n.delay);
       n.cross.connect(n.meter);
@@ -207,7 +209,7 @@ window.Mixer = (() => {
   };
   const saveList = d => store.set('berex.mix.' + d.letter, d.list);
   // La misma canción descargada dos veces ("tema" y "tema (1)") cuenta como una sola.
-  const songKey = t => t.name.toLowerCase().replace(/\s*\(\d+\)$/, '').trim();
+  const songKey = t => window.DJ.songKey(t.name);
   const has = (d, track) => songsOf(d).some(t => songKey(t) === songKey(track));
 
   // Una canción va en un solo plato (si quedó en los dos, se queda en el A).
@@ -309,6 +311,7 @@ window.Mixer = (() => {
     d.canScratch = false;
     d.needle?.port.postMessage({ data: null });
     d.audio.pause();
+    stopFx(d);
     if (d.url) URL.revokeObjectURL(d.url);
     d.url = URL.createObjectURL(track.blob);
     d.audio.src = d.url;
@@ -350,6 +353,7 @@ window.Mixer = (() => {
     d.canScratch = false;
     d.needle?.port.postMessage({ data: null });
     d.audio.pause();
+    stopFx(d);
     d.audio.removeAttribute('src');
     d.audio.load();
     URL.revokeObjectURL(d.url);
@@ -426,6 +430,56 @@ window.Mixer = (() => {
     d.nodes.normal.gain.value = on ? 0 : 1;
     d.nodes.karaoke.gain.value = on ? 1 : 0;
   }
+
+  /* ---------- efectos de consola ---------- */
+  function stopFx(d) {
+    if (d.braking) clearInterval(d.braking);
+    d.braking = 0;
+    d.nodes?.fx.set('');
+    fxPanel.paint();
+  }
+
+  // Freno de vinilo: la canción baja de velocidad y de tono hasta detenerse.
+  function brake(d) {
+    if (d.audio.paused || d.braking) return;
+    const from = d.audio.playbackRate, began = performance.now();
+    d.braking = setInterval(() => {
+      const left = 1 - (performance.now() - began) / 1300;
+      if (left > 0.08 && !d.audio.paused) return void (d.audio.playbackRate = Math.max(0.07, from * left));
+      clearInterval(d.braking);
+      d.braking = 0;
+      d.audio.pause();
+      d.audio.playbackRate = from;
+    }, 40);
+  }
+
+  // Giro atrás: la aguja sale disparada hacia atrás y vuelve a girar sola.
+  function backspin(d) {
+    if (d.scratch || d.audio.paused) return;
+    if (!d.canScratch) return toast('Espera a que termine de analizar la canción.', true);
+    const at = d.audio.currentTime;
+    d.scratch = { playing: true, at, held: false };
+    d.audio.pause();
+    d.needle.port.postMessage({ start: at, speed: -6 });
+    d.needle.port.postMessage({ release: d.audio.playbackRate });
+    d.scratch.timer = setTimeout(() => stopScratch(d), 3000);
+    d.q('.jog').classList.add('scratching');
+    wake();
+  }
+
+  const fxPanel = FxPanel($('#mixFx'), {
+    sides: true,
+    extra: [['brake', 'FRENO', '#ff4d5e'], ['spin', 'ATRÁS', '#ff4d5e']],
+    unit: side => decks[side].nodes?.fx,
+    tempo: side => (decks[side].bpm || 0) * decks[side].audio.playbackRate,
+    check: (side, id) => {
+      setup();
+      const d = decks[side];
+      if (!d.url) return `Primero pon una canción en el plato ${d.letter}.`;
+      return d.audio.paused && ['roll', 'brake', 'spin'].includes(id) ? `Pon a sonar el plato ${d.letter} y vuelve a tocar.` : '';
+    },
+    tap: (id, side) => (id === 'brake' ? brake : backspin)(decks[side])
+  });
 
   /* ---------- scratch: tocar el plato frena el vinilo, moverlo lo "raya" y soltarlo lo relanza ---------- */
   function grab(d) {
@@ -567,7 +621,7 @@ window.Mixer = (() => {
     $('#recBtn').classList.remove('on');
     const blob = new Blob(chunks, { type: recorder.mimeType });
     const ext = recorder.mimeType.includes('mp4') ? 'm4a' : 'webm';
-    const name = `mi_mix_${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`;
+    const name = `mi_mix_${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')}`;
     if (mixUrl) URL.revokeObjectURL(mixUrl);
     mixUrl = URL.createObjectURL(blob);
     const preview = el('audio', { controls: true, src: mixUrl, onplay: () => { pause(); window.DJ.pause(); } });
@@ -645,9 +699,11 @@ window.Mixer = (() => {
   $('#pickFile').onchange = async e => {
     const files = [...e.target.files];
     e.target.value = '';
-    const d = pickerDeck, had = new Set(window.DJ.tracks().map(t => t.id));
+    const d = pickerDeck;
     await window.DJ.addFiles(files);
-    for (const track of window.DJ.tracks()) if (!had.has(track.id)) addToPlate(d, track);
+    // entran al plato las elegidas, también las que ya estaban guardadas
+    const chosen = new Set(files.map(f => window.DJ.songKey(f.name.replace(/\.[^.]+$/, ''))));
+    for (const track of window.DJ.tracks()) if (chosen.has(songKey(track))) addToPlate(d, track);
     fillPicker();
   };
   // Las listas se pliegan cuando ya elegiste; los botones "Añadir" quedan a la mano.
@@ -678,6 +734,7 @@ window.Mixer = (() => {
     d.q('.rate').ondblclick = () => { d.q('.rate').value = 0; setRate(d); };
     d.q('.eq').oninput = () => applySound(d);
     d.audio.onplay = () => { setup(); wake(); }; // también al reanudar desde la pantalla de bloqueo
+    d.audio.onpause = () => { if (d.nodes?.fx.active() === 'roll') stopFx(d); };
     bindJog(d);
   }
   $('#xfader').oninput = crossfade;
