@@ -170,6 +170,7 @@ window.DJ = (() => {
     const { deck, old, pending, tracks } = engine;
     const next = !old && !pending ? engine.upcoming() : null;
     const free = deck?.side === 'A' ? 'B' : 'A';
+    const at = deck && !old ? engine.mixPoint() : Infinity;
     for (const letter of ['A', 'B']) {
       const d = [deck, old, pending?.deck].find(x => x?.side === letter);
       // plato sin montar: se ve la canción que le toca
@@ -181,26 +182,45 @@ window.DJ = (() => {
       plate.querySelector('strong').textContent = d ? d.track.name : waiting?.name || `Plato ${letter}`;
       plate.querySelector('small').textContent = d ? (d === pending?.deck ? 'lista · ' : '') + tag(d.track.info && { ...d.track.info, bpm: d.track.info.bpm * d.media.playbackRate })
         : waiting ? tag(waiting.info) : 'libre';
+      paintWave(letter, d, d?.track || waiting, d === deck ? at : Infinity);
     }
   }
 
-  // Forma de onda de la canción, con lo ya sonado y el punto de mezcla.
-  function paintWave(at) {
-    const canvas = $('#djWave'), g = canvas.getContext('2d');
+  const COLOR = { A: '#e9b64a', B: '#27c4c9' };
+  const lengthOfDeck = d => (Number.isFinite(d?.media.duration) ? d.media.duration : d?.track.info?.duration);
+
+  // Forma de onda de un plato, con lo ya sonado y el punto de mezcla.
+  function paintWave(letter, d, track, at) {
+    const plate = $('#plate' + letter), canvas = plate.querySelector('canvas'), g = canvas.getContext('2d');
     g.clearRect(0, 0, canvas.width, canvas.height);
-    const d = engine.deck, wave = (d?.track.info || engine.tracks[0]?.info)?.wave;
+    const wave = track?.info?.wave, duration = d ? lengthOfDeck(d) : track?.info?.duration;
+    const done = d && duration ? d.media.currentTime / duration : 0;
+    plate.querySelector('.left').textContent = duration ? `-${clock(Math.max(0, duration * (1 - done)))}` : '';
     if (!wave?.length) return;
-    const duration = d?.media.duration, done = d && Number.isFinite(duration) ? d.media.currentTime / duration : 0;
     const width = canvas.width / wave.length;
     wave.forEach((v, i) => {
       const h = Math.max(2, v / 100 * canvas.height);
-      g.fillStyle = i / wave.length < done ? (d.side === 'A' ? '#e9b64a' : '#27c4c9') : '#3a4560';
-      g.fillRect(i * width, (canvas.height - h) / 2, width - 1, h);
+      g.fillStyle = i / wave.length < done ? COLOR[letter] : '#3a4560';
+      g.fillRect(i * width, (canvas.height - h) / 2, width, h);
     });
-    if (Number.isFinite(at) && Number.isFinite(duration)) {
+    if (Number.isFinite(at) && duration) {
       g.fillStyle = '#fff';
       g.fillRect(at / duration * canvas.width - 2, 0, 3, canvas.height);
     }
+  }
+
+  // La mesa del centro enseña lo que hace el Auto DJ: perillas, volúmenes y BPM.
+  function paintBoard() {
+    const { deck, old, sides } = engine;
+    for (const letter of ['A', 'B']) {
+      const d = [deck, old].find(x => x?.side === letter);
+      const side = d && sides ? sides[d === deck ? 'enter' : 'out'] : null;
+      const turn = { mid: (side?.mid || 0) / 26, low: (side?.low || 0) / 26, hpf: Math.log((side?.hpf || 10) / 10) / Math.log(400) };
+      for (const [name, value] of Object.entries(turn)) $(`#knob${letter}${name}`).style.setProperty('--turn', `${Math.max(-1, Math.min(1, value)) * 135}deg`);
+      $('#vol' + letter).style.bottom = `${(d && !d.media.paused ? d.gain : 0) * 100}%`;
+    }
+    const bpm = deck?.track.info?.bpm * deck?.media.playbackRate;
+    $('#djBpm').textContent = bpm ? bpm.toFixed(1) : '---';
   }
 
   function paintLive() {
@@ -232,8 +252,8 @@ window.DJ = (() => {
     lock.className = 'chip' + (match?.bpm ? (match.locked ? ' good' : ' bad') : '');
     $('#djSeek').value = deck && Number.isFinite(duration) ? Math.round(deck.media.currentTime / duration * 1000) : 0;
     $('#djTime').textContent = deck && Number.isFinite(duration) ? `${clock(deck.media.currentTime)} / ${clock(duration)}` : '';
-    paintWave(at);
     paintPlates();
+    paintBoard();
   }
 
   function paint() {
@@ -255,7 +275,7 @@ window.DJ = (() => {
       // en qué plato le toca, a qué ritmo va y en qué clave
       const plate = Math.abs(i - at) % 2 ? (first === 'A' ? 'B' : 'A') : first;
       const info = track?.info;
-      row.querySelector('em').textContent = [plate, info?.bpm ? info.bpm.toFixed(0) : '', info?.camelot].filter(Boolean).join(' · ');
+      row.querySelector('em').textContent = [plate, info?.bpm ? info.bpm.toFixed(0) : '', info?.camelot, info?.duration ? clock(info.duration) : ''].filter(Boolean).join(' · ');
     });
     paintLive();
   }
@@ -266,7 +286,7 @@ window.DJ = (() => {
       listed = order;
       $('#djList').replaceChildren(...engine.tracks.map(track => el('li', { className: 'item track' },
         el('button', { type: 'button', className: 'name', innerHTML: UI.icon(track.type.startsWith('video') ? 'film' : 'music'),
-          onclick: () => start(() => engine.choose(track)) }, el('span', { textContent: track.name }), el('em', { title: 'Plato, BPM y clave' })),
+          onclick: () => start(() => engine.choose(track)) }, el('span', { textContent: track.name }), el('em', { title: 'Plato, BPM, clave y duración' })),
         el('button', { type: 'button', className: 'btn ghost', innerHTML: UI.icon('close'), ariaLabel: 'Quitar ' + track.name, onclick: () => remove(track) }))));
     }
     $('#djEmpty').hidden = engine.tracks.length > 0;
@@ -285,7 +305,7 @@ window.DJ = (() => {
     const deck = engine.deck, info = deck?.track.info;
     $('#djConsole').style.setProperty('--level', engine.playing() ? engine.level().toFixed(2) : 0);
     if (!engine.playing() || !info?.bpm) return;
-    const count = Math.floor((deck.media.currentTime - info.downbeat) / AutoDj.beatLength(info));
+    const count = Math.floor(AutoDj.beatPosition(info, deck.media.currentTime) + 0.05);
     [...$('#djBeats').children].forEach((dot, i) => dot.classList.toggle('on', i === ((count % 4) + 4) % 4));
   }, 100);
 

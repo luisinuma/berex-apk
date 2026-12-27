@@ -15,7 +15,7 @@
   } else root.AutoDj = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   const VERSION = 2;
-  const REV = 1;          // revisión del análisis: si sube, se vuelve a medir sin cambiar VERSION
+  const REV = 2;          // revisión del análisis: si sube, se vuelve a medir sin cambiar VERSION
   const MAX_SECONDS = 720; // canciones de más de 12 min no se analizan (memoria del celular)
   const OVERLAP = ['larga', 'bajos', 'filtro']; // mezclas donde las dos suenan juntas un buen rato
   const HOP = 200;       // medidas por segundo
@@ -23,6 +23,7 @@
   const PHRASE = 16;     // golpes por frase musical
   const RANGE = 0.08;    // cuánto se puede acelerar o frenar una canción (±8 %)
   const TARGET = -14;    // volumen parejo, en LUFS
+  const CLEAR = 2;       // por debajo de esto el golpe se distingue mal: no se enciman dos canciones
 
   const MODES = {
     suave: { name: 'Suave', beats: 32, play: 150, seconds: 14 },
@@ -222,6 +223,7 @@
     if (info.bpm) {
       const beat = 60 / info.bpm, period = beat * fps;
       const block = Math.round(fps * BLOCK);
+      const clear = []; // cuánto sobresale el golpe del resto, tramo por tramo
       for (let from = 0; from < count; from += block) {
         const to = Math.min(count, from + block);
         let phase = 0, top = -1;
@@ -231,11 +233,15 @@
           if (sum > top) { top = sum; phase = p; }
         }
         info.phases.push((from + phase) / fps);
+        let total = 0;
+        for (let i = from; i < to; i++) total += onset[i];
+        if (total > 0 && to - from >= fps * 8) clear.push(top * period / total);
       }
+      info.confidence = Math.round(median(clear) * 100) / 100;
       // cuál de cada cuatro golpes es el "uno" del compás
       const strength = [0, 0, 0, 0];
       const first = info.phases[0] % beat;
-      for (let n = 0, t = first; t < duration; n++, t = beatNear(info, first + (n) * beat)) {
+      for (let n = 0, t = first; t < duration; n++, t = beatTime(info, n)) {
         const at = Math.round(t * fps);
         let hit = 0;
         for (let i = at - 3; i <= at + 3; i++) hit = Math.max(hit, onset[i] || 0);
@@ -295,19 +301,44 @@
   /* =================== golpes, compases y frases =================== */
   const beatLength = info => (info?.bpm ? 60 / info.bpm : 0);
 
-  function beatNear(info, time) {
-    const step = beatLength(info);
-    if (!step) return time;
-    const phase = info.phases[Math.min(info.phases.length - 1, Math.floor(time / BLOCK))] ?? 0;
-    return phase + Math.round((time - phase) / step) * step;
+  /* La rejilla se cuenta en golpes. Lo que el pulso se corre entre tramos de 30 s se reparte poco a poco,
+     para que no haya saltos al cruzar de un tramo al siguiente. */
+  function driftAt(info, time) {
+    const step = beatLength(info), phases = info.phases;
+    if (!step || !phases || phases.length < 2) return 0;
+    // un último tramo muy corto no alcanza para medir
+    const count = info.duration && info.duration - (phases.length - 1) * BLOCK < 8 ? phases.length - 1 : phases.length;
+    const at = clamp(time / BLOCK - 0.5, 0, count - 1), low = Math.floor(at), high = Math.min(count - 1, low + 1);
+    let drift = 0, atLow = 0;
+    for (let i = 1; i <= high; i++) {
+      let next = (phases[i] - phases[0]) / step;
+      next -= Math.round(next - drift); // el desvío sigue al del tramo anterior, sin brincar un golpe
+      drift = next;
+      if (i === low) atLow = drift;
+    }
+    return atLow + ((high === low ? atLow : drift) - atLow) * (at - low);
   }
+
+  const beatTime = (info, n) => {
+    const step = beatLength(info), plain = (info.phases[0] || 0) + n * step;
+    return plain + driftAt(info, plain) * step;
+  };
+  const beatIndex = (info, time) => (time - (info.phases[0] || 0)) / beatLength(info) - driftAt(info, time);
+  // número del golpe donde empieza un compás (size = 4) o una frase (size = 16)
+  const anchorBeat = (info, size) => {
+    const step = beatLength(info), anchor = (size >= PHRASE ? info.phrase : info.downbeat) % (step * size);
+    return Math.round((anchor - (info.phases[0] || 0)) / step);
+  };
+  /** Golpes (con decimales) contados desde el inicio de un compás o de una frase. */
+  const beatPosition = (info, time, size = 4) => (beatLength(info) ? beatIndex(info, time) - anchorBeat(info, size) : 0);
+
+  const beatNear = (info, time) => (beatLength(info) ? beatTime(info, Math.round(beatIndex(info, time))) : time);
 
   // Límite de compás (size = 4) o de frase (size = 16): "floor", "ceil" o "round".
   function gridNear(info, time, size, way = 'round') {
-    const step = beatLength(info);
-    if (!step) return time;
-    const length = step * size, anchor = (size >= PHRASE ? info.phrase : info.downbeat) % length;
-    return beatNear(info, anchor + Math[way]((time - anchor) / length - (way === 'floor' ? -1e-3 : way === 'ceil' ? 1e-3 : 0)) * length);
+    if (!beatLength(info)) return time;
+    const at = beatPosition(info, time, size) / size + (way === 'floor' ? 1e-3 : way === 'ceil' ? -1e-3 : 0);
+    return beatTime(info, anchorBeat(info, size) + Math[way](at) * size);
   }
 
   /** false si el pulso se corre de un tramo a otro (grabación en vivo, ritmo irregular). */
@@ -322,6 +353,9 @@
     }
     return moved <= (phases.length - 2) / 3;
   }
+
+  /** Ritmo en el que se puede confiar para encimar dos canciones. */
+  const solid = info => steady(info) && !(info?.confidence < CLEAR);
 
   /* =================== armonía y tempo =================== */
   function harmony(from, to) {
@@ -370,7 +404,6 @@
     // dos canciones juntas: corto si el ritmo se mueve, y antes de que cante la que entra
     const fit = choice => {
       if (!OVERLAP.includes(choice.kind)) return choice;
-      if (!steady(from) || !steady(to)) return { ...choice, beats: Math.min(choice.beats, 8), reason: 'ritmo variable: mezcla corta' };
       if (to.vocalIn > to.cueIn) {
         const room = (to.vocalIn - to.cueIn) / beatLength(to);
         let { beats } = choice;
@@ -381,6 +414,8 @@
     };
     if (!canFx) return result('fundido', base.beats, 'sin consola de audio');
     if (!from?.bpm || !to?.bpm) return result('bajos', base.beats, 'sin ritmo claro: cambio de EQ prudente');
+    // pulso irregular o poco claro: la que sale se va con eco y la otra entra limpia al compás siguiente
+    if (!solid(from) || !solid(to)) return { ...result('eco', 8, 'ritmo poco claro: cambio limpio'), clean: true };
     const { locked } = lockTempo(from.bpm * rate, to.bpm);
     const key = harmony(from.camelot, to.camelot), leap = Math.abs(to.energy - from.energy);
     if (!locked && (!key.ok || leap >= 2.5)) return result('corte', 8, 'estilos muy distintos');
@@ -399,12 +434,13 @@
     const up = Math.sin(clamp(k, 0, 1) * Math.PI / 2), down = Math.cos(clamp(k, 0, 1) * Math.PI / 2);
     const swap = 0.5, after = clamp((k - swap) / 0.2, 0, 1); // 0 antes del cambio, 1 poco después
     let brake = 1;
+    const fade = clamp((k - (swap - 0.15)) / 0.3, 0, 1); // los medios de la que sale se apartan antes del cambio
     // una sola voz y un solo bajo al frente: la que entra espera con medios y graves recortados
     const trade = mids => {
       enter.low = k < swap ? -26 : 0;
       out.low = k < swap ? 0 : -26;
       enter.mid = -mids * (1 - after);
-      out.mid = after ? -18 * after : 0;
+      out.mid = fade ? -18 * fade : 0;
     };
     if (kind === 'larga') {
       trade(12);
@@ -538,6 +574,8 @@
       this.current = null;  // la que se está analizando
       this.busy = false;
       this.ctx = null;
+      this.lag = 0.08;      // lo que tarda el celular en arrancar el audio (se va midiendo)
+      this.sides = null;    // cómo está la consola de cada plato durante la mezcla
     }
 
     /* ----- lista ----- */
@@ -736,7 +774,7 @@
       media.style.opacity = 0;
       const d = { media, track, side: this.deck?.side === 'A' ? 'B' : 'A', nodes: this.route(media), mixed: false, gain: 0, cue: 0, from: 0 };
       this.analyze(track, true);
-      media.onloadedmetadata = () => { if (d.cue > 0.5) media.currentTime = d.cue; };
+      media.onloadedmetadata = () => { if (d.cue > 0.01) media.currentTime = d.cue; };
       media.ontimeupdate = () => { if (d === this.deck) this.check(); };
       media.onplaying = () => { this.failures = 0; };
       media.onplay = media.onpause = () => { if (d === this.deck) this.changed(); };
@@ -779,6 +817,7 @@
       this.old = null;
       this.kind = '';
       this.progress = 0;
+      this.sides = null;
       if (this.deck) {
         this.deck.media.style.opacity = 1;
         this.volume(this.deck, 1);
@@ -822,13 +861,17 @@
       this.changed();
     }
 
-    // Segundo en que empieza a sonar una canción que entra: el inicio de una frase.
+    // Segundo en que empieza a sonar una canción que entra: el "uno" de un compás, y de una frase si está cerca.
     cueFor(info, choice) {
       if (!info?.bpm) return info?.cueIn || 0;
-      const cue = info.cueIn > 1 ? gridNear(info, info.cueIn, 4, 'ceil') : Math.max(0, gridNear(info, info.cueIn, 4));
+      const step = beatLength(info);
+      let cue = gridNear(info, info.cueIn, 4, info.cueIn > 1 ? 'ceil' : 'round');
+      if (cue < -0.02) cue = gridNear(info, cue + 4 * step, 4); // nunca antes del principio ni fuera del compás
+      const phrase = gridNear(info, Math.max(0, info.cueIn - 0.1), PHRASE, 'ceil');
+      if (phrase >= cue && phrase - info.cueIn <= 8 * step) cue = phrase;
       const { swap } = envelope(choice.kind, 0);
       if (choice.kind !== 'drop' || !(info.sections.drop > cue)) return Math.max(0, cue);
-      return Math.max(0, info.sections.drop - swap * choice.beats * beatLength(info)); // el drop cae justo en el cambio
+      return Math.max(0, gridNear(info, info.sections.drop - swap * choice.beats * step, 4)); // el drop cae en el cambio
     }
 
     // "early": falta bastante para la mezcla y hay tiempo de acercar las velocidades sin que se note.
@@ -839,7 +882,7 @@
       const d = this.mount(track);
       const out = this.deck, a = out?.track.info, b = track.info;
       let rate = out?.media.playbackRate, meet = 0;
-      if (early && a?.bpm && b?.bpm && steady(a) && steady(b) && !lockTempo(a.bpm * rate, b.bpm).locked) {
+      if (early && a?.bpm && b?.bpm && solid(a) && solid(b) && !lockTempo(a.bpm * rate, b.bpm).locked) {
         meet = meetRate(a.bpm, b.bpm);
         if (meet) rate = meet;
       }
@@ -859,33 +902,50 @@
       return Math.min(beats * step / d.media.playbackRate, most);
     }
 
-    /** Segundo en que arranca la siguiente mezcla: tras sonar lo mínimo del modo, al empezar una frase. */
+    /** Segundo en que arranca la siguiente mezcla: tras sonar lo mínimo del modo, al empezar una frase.
+        Con la siguiente ya preparada queda fijo, aunque cambie la velocidad de la que suena. */
     mixPoint(d = this.deck) {
+      const next = d && d === this.deck ? this.pending : null;
+      if (next?.point && next.point.info === d.track.info) return next.point.at;
+      const at = this.findPoint(d);
+      if (next && Number.isFinite(at)) next.point = { at, info: d.track.info };
+      return at;
+    }
+
+    findPoint(d) {
       // las grabaciones propias dicen "duración infinita": vale la que midió el análisis
       const duration = Number.isFinite(d?.media.duration) ? d.media.duration : d?.track.info?.duration;
       if (!duration || duration < 30) return Infinity;
       const mode = MODES[this.mode], info = d.track.info;
-      const length = this.mixSeconds(d, this.pending?.plan || mode);
+      // lo que ocupa la mezcla, medido en segundos de la canción (no cambia con la velocidad)
+      const length = this.mixSeconds(d, this.pending?.plan || mode) * d.media.playbackRate;
       const last = Math.max(0, Math.min((info?.end || duration) - length - 0.3, duration - 2)); // lo más tarde posible
+      const final = () => { const at = gridNear(info, last, 4, 'floor'); return at > d.cue ? at : last; };
       // una sesión de más de 12 min no se corta a los 2: suena entera y se mezcla al final
-      if (duration > MAX_SECONDS) return last;
+      if (duration > MAX_SECONDS) return final();
       const want = Math.max(d.cue + mode.play, d.from || 0);
       if (!info?.bpm) return Math.min(want, last);
-      if (want >= last) { // canción corta: suena hasta el final
-        const at = gridNear(info, last, 4, 'floor');
-        return at > d.cue ? at : last;
-      }
+      if (want >= last) return final(); // canción corta: suena hasta el final
       let at = gridNear(info, want, PHRASE, 'ceil');
       if (at > last) at = gridNear(info, want, 4, 'ceil');
-      return at > last ? want : at;
+      return at > last ? final() : at;
+    }
+
+    // El siguiente "uno" de compás de la que suena, con margen para que la otra alcance a arrancar.
+    nextBar(d) {
+      const info = d.track.info, now = d.media.currentTime;
+      return info?.bpm ? gridNear(info, now + this.lag * d.media.playbackRate + 0.35, 4, 'ceil') : now;
     }
 
     check() {
       const d = this.deck;
       if (d.mixed || d.media.paused || this.old) return;
-      const at = this.mixPoint(d);
-      if (d.media.currentTime >= at - 30 && !this.pending) this.prepare(this.pick(), true);
-      const meet = this.pending?.meet;
+      let at = this.mixPoint(d);
+      if (d.media.currentTime >= at - 30 && !this.pending) { this.prepare(this.pick(), true); at = this.mixPoint(d); }
+      const next = this.pending;
+      // si el punto ya quedó atrás (se preparó tarde), se entra en el compás que viene, no a destiempo
+      if (next && !next.timer && d.media.currentTime > at + 0.15) { at = this.nextBar(d); next.point = { at, info: d.track.info }; }
+      const meet = next?.meet;
       if (meet && Math.abs(d.media.playbackRate - meet) > 0.001) { // pasitos de 0,2 %
         clearInterval(this.glideTimer);
         d.media.playbackRate += clamp(meet - d.media.playbackRate, -0.002, 0.002);
@@ -895,7 +955,9 @@
 
     schedule(at) {
       if (!this.pending || this.pending.timer || !this.deck) return;
-      const wait = Math.max(0, (at - this.deck.media.currentTime) / this.deck.media.playbackRate);
+      // se da la orden un poco antes: lo que tarda en arrancar
+      const wait = Math.max(0, (at - this.deck.media.currentTime) / this.deck.media.playbackRate - this.lag);
+      this.pending.at = at;
       this.pending.timer = setTimeout(() => {
         if (!this.pending) return;
         if (this.deck?.media.paused && !this.deck.media.ended) { this.pending.timer = null; return; }
@@ -924,44 +986,58 @@
         deck.media.style.opacity = 1;
       } else {
         previous.mixed = true;
-        this.kind = next.plan.kind;
         this.turn++;
-        const lock = lockTempo((previous.track.info?.bpm || 0) * previous.media.playbackRate, deck.track.info?.bpm);
-        // si al final los ritmos no quedaron juntos, no se enciman: se sale con eco
-        if (!lock.locked && OVERLAP.includes(this.kind) && previous.track.info?.bpm && deck.track.info?.bpm) {
-          this.kind = 'eco';
-          next.plan = { ...next.plan, kind: 'eco', beats: 8 };
+        const a = previous.track.info, b = deck.track.info;
+        let lock = lockTempo((a?.bpm || 0) * previous.media.playbackRate, b?.bpm);
+        // no se enciman si los ritmos no quedaron juntos, ni en un cambio pedido a mano (no cae en el compás)
+        if (a?.bpm && b?.bpm && (seconds || next.plan.clean || (!lock.locked && OVERLAP.includes(next.plan.kind)))) {
+          const clean = !!(seconds || next.plan.clean);
+          next.plan = { ...next.plan, kind: 'eco', beats: 8, clean };
+          if (clean) lock = { rate: 1, locked: false };
         }
+        this.kind = next.plan.kind;
         deck.media.playbackRate = lock.rate;
         this.volume(deck, 0);
-        this.crossfade(seconds || this.mixSeconds(previous, next.plan), lock);
+        this.crossfade(seconds || this.mixSeconds(previous, next.plan), lock, seconds ? null : next.at);
       }
+      // al empezar desde el silencio, una canción que arranca de frente suena desde el primer segundo
+      const info = deck.track.info;
+      if (!previous && info?.bpm && info.cueIn <= 1 && deck.cue <= 8 * beatLength(info) + 0.5) deck.cue = 0;
       this.changed();
       this.options.onTrack?.(deck.track);
+      const asked = performance.now();
+      deck.media.addEventListener('playing', () => {
+        this.lag = clamp(this.lag * 0.5 + (performance.now() - asked) / 2000, 0, 0.35);
+      }, { once: true });
       deck.media.play().catch(() => { if (this.deck === deck) this.options.onError?.('Toca el botón de reproducir para empezar.'); });
     }
 
-    crossfade(seconds, lock) {
+    crossfade(seconds, lock, at = null) {
       const rate = this.old.media.playbackRate;
       if (this.old.nodes) this.old.nodes.delay.delayTime.value = Math.min(2, (beatLength(this.old.track.info) || 0.47) * 0.75);
       if (this.kind === 'corte') this.riser(seconds * envelope('corte', 0).swap);
       if (this.kind === 'freno') this.old.media.preservesPitch = false;
       let elapsed = 0, last = performance.now();
-      const tight = lock.locked && OVERLAP.includes(this.kind) && steady(this.old.track.info) && steady(this.deck.track.info);
+      const tight = lock.locked && OVERLAP.includes(this.kind) && solid(this.old.track.info) && solid(this.deck.track.info);
       this.drift = null;
       this.fixing = false;
       this.aligned = 0;
+      this.jumped = false;
+      let free = tight; // al final del cruce la que entra recupera su velocidad exacta
       const clash = !lock.locked;
       // estas salidas dejan muda a la que entra hasta el cambio: en ese momento vuelve a su inicio
       let rewind = this.kind === 'corte' || this.kind === 'freno' || (this.kind === 'eco' && clash);
+      // el cambio se cuenta sobre los compases de la que sale, no sobre el reloj del celular
+      const anchor = at !== null && this.kind !== 'freno' && Math.abs(at - this.old.media.currentTime) < 0.8 ? at : null;
       this.mixTimer = setInterval(() => {
         const now = performance.now(), passed = (now - last) / 1000;
         last = now;
         const { deck, old } = this;
         if (!deck || !old || deck.media.paused) return; // en pausa la mezcla espera
-        elapsed += passed;
-        const k = this.progress = Math.min(1, elapsed / seconds);
-        const mix = envelope(this.kind, k, clash);
+        if (anchor !== null && !old.media.ended && !old.media.paused) elapsed = Math.max(elapsed, (old.media.currentTime - anchor) / rate);
+        else elapsed += passed;
+        const k = this.progress = clamp(elapsed / seconds, 0, 1);
+        const mix = this.sides = envelope(this.kind, k, clash);
         if (rewind && k >= mix.swap - 0.02) {
           rewind = false;
           if (deck.media.currentTime > deck.cue + 0.3) deck.media.currentTime = deck.cue;
@@ -972,24 +1048,39 @@
         this.console(old, mix.out);
         if (mix.brake < 1) old.media.playbackRate = Math.max(0.1, rate * mix.brake);
         deck.media.style.opacity = k;
-        if (tight && k > 0.05 && k < 0.7) this.align(lock.rate);
+        if (tight && k < 0.8) this.align(lock.rate);
+        else if (free) { free = false; deck.media.playbackRate = lock.rate; }
         if (k >= 1 || old.media.ended && k > mix.swap) { this.endMix(); this.changed(); }
       }, 40);
     }
 
-    // Junta los golpes sin "elástico": mide cada 200 ms, promedia y solo corrige si se nota.
+    /* Junta los golpes. Mientras la que entra casi no se oye, la alcanza rápido (hasta ±8 %);
+       cuando ya suena, solo retoques cortos (±1,5 %) y si el desfase se nota. */
     align(speed) {
       const now = performance.now();
-      if (now - this.aligned < 200) return;
+      if (now - this.aligned < 100) return;
       this.aligned = now;
       const { deck, old } = this, a = old.track.info, b = deck.track.info;
-      const position = (d, info) => (d.media.currentTime - beatNear(info, d.media.currentTime)) / beatLength(info);
-      let error = position(deck, b) - position(old, a);
-      error -= Math.round(error);
-      this.drift = this.drift === null ? error : this.drift * 0.7 + error * 0.3;
-      // zona muerta con histéresis: empieza a corregir en 0,035 golpes y suelta en 0,012
-      this.fixing = Math.abs(this.drift) > (this.fixing ? 0.012 : 0.035);
-      const rate = this.fixing ? speed * (1 - clamp(this.drift * 0.08, -0.015, 0.015)) : speed;
+      if (deck.media.seeking || deck.media.readyState < 3) return;
+      // mismo pulso: se cuida el "uno" del compás; a doble o mitad de tempo, solo el golpe
+      const size = Math.abs(a.bpm * old.media.playbackRate / (b.bpm * speed) - 1) < 0.02 ? 4 : 1;
+      const wrap = x => x - size * Math.round(x / size);
+      const error = wrap(beatPosition(b, deck.media.currentTime) - beatPosition(a, old.media.currentTime));
+      let rate = speed;
+      if (deck.gain < 0.35 && Math.abs(error) > 0.04) {
+        this.drift = null;
+        if (Math.abs(error) > 0.6 && !this.jumped) { // muy lejos: un salto, una sola vez
+          this.jumped = true;
+          deck.media.currentTime = Math.max(0, deck.media.currentTime - error * beatLength(b));
+          return;
+        }
+        rate = speed * (1 - clamp(error * 0.6, -0.08, 0.08));
+      } else {
+        this.drift = this.drift === null ? error : this.drift + 0.3 * wrap(error - this.drift);
+        // zona muerta con histéresis: empieza a corregir en 0,035 golpes y suelta en 0,012
+        this.fixing = Math.abs(this.drift) > (this.fixing ? 0.012 : 0.035);
+        if (this.fixing) rate = speed * (1 - clamp(this.drift * 0.12, -0.015, 0.015));
+      }
       if (Math.abs(deck.media.playbackRate - rate) > 0.0015) deck.media.playbackRate = rate;
     }
 
@@ -1057,16 +1148,30 @@
       if (!this.pending && !this.prepare(this.pick())) return this.options.onError?.('No hay otra canción para mezclar.');
       this.trail.push(deck.track.id);
       deck.mixed = true;
-      const next = this.pending, info = deck.track.info;
+      const next = this.pending;
+      clearTimeout(next.timer);
+      next.timer = null;
       next.forced = true;
       this.changed();
+      let tries = 0;
+      // no se cruza hasta que la otra esté cargada y parada justo en su punto de entrada
       const launch = () => {
-        if (next !== this.pending) return;
-        clearTimeout(next.timer);
+        if (next !== this.pending || this.deck !== deck) return;
         next.timer = null;
-        this.schedule(info?.bpm ? gridNear(info, deck.media.currentTime + 0.4, 4, 'ceil') : deck.media.currentTime);
+        const media = next.deck.media, cue = next.deck.cue;
+        const ready = media.readyState >= 2 && !media.seeking && (cue <= 0.01 || Math.abs(media.currentTime - cue) < 0.05);
+        const off = next.meet ? next.meet - deck.media.playbackRate : 0;
+        if ((!ready || Math.abs(off) > 0.001) && ++tries < 50) {
+          if (!ready && media.readyState >= 1 && !media.seeking && cue > 0.01) media.currentTime = cue;
+          if (Math.abs(off) > 0.001) { clearInterval(this.glideTimer); deck.media.playbackRate += clamp(off, -0.006, 0.006); }
+          next.timer = setTimeout(launch, 100);
+          return;
+        }
+        const at = this.nextBar(deck);
+        next.point = { at, info: deck.track.info };
+        this.schedule(at);
       };
-      if (next.deck.media.readyState >= 2) launch(); else next.deck.media.addEventListener('canplay', launch, { once: true });
+      launch();
     }
 
     playing() { return !!this.deck && !this.deck.media.paused; }
@@ -1121,7 +1226,7 @@
       if (!a || !b) return null;
       const lock = lockTempo(a.bpm * (from?.media.playbackRate || 1), b.bpm);
       // antes de preparar la siguiente ya se anuncia que las velocidades se van a encontrar
-      const meet = !this.old && !this.pending && !lock.locked && a.bpm && b.bpm && steady(a) && steady(b) ? meetRate(a.bpm, b.bpm) : 0;
+      const meet = !this.old && !this.pending && !lock.locked && a.bpm && b.bpm && solid(a) && solid(b) ? meetRate(a.bpm, b.bpm) : 0;
       const next = this.old ? { kind: this.kind } : this.pending?.plan
         || plan(a, b, this.mode, { canFx: !this.deck || !!this.deck.nodes, turn: this.turn, rate: meet || 1 });
       return { from: a.camelot, to: b.camelot, ...harmony(a.camelot, b.camelot), locked: lock.locked || !!(meet || this.pending?.meet), bpm: a.bpm * (from?.media.playbackRate || 1), kind: next.kind, reason: next.reason || '' };
@@ -1130,5 +1235,5 @@
     changed() { this.options.onChange?.(); }
   }
 
-  return { VERSION, REV, MAX_SECONDS, MODES, KINDS, Engine, fits, analyzeSamples, analyzeBlob, detectKey, loudness, harmony, lockTempo, meetRate, plan, envelope, cost, steady, beatLength, beatNear, gridNear };
+  return { VERSION, REV, MAX_SECONDS, MODES, KINDS, Engine, fits, analyzeSamples, analyzeBlob, detectKey, loudness, harmony, lockTempo, meetRate, plan, envelope, cost, steady, solid, beatLength, beatPosition, beatNear, gridNear };
 });

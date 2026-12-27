@@ -214,14 +214,27 @@
         </div>
         <div id="djStage" class="stage"></div>
         <div class="plates">
-            <div id="plateA" class="plate a">
-              <div class="platter"><div class="record"><span>A</span></div><i class="arm"></i></div>
-              <strong>Plato A</strong><small>libre</small>
+          <div id="plateA" class="plate a">
+            <strong>Plato A</strong><small>libre</small>
+            <canvas class="wave" width="300" height="56" aria-hidden="true"></canvas>
+            <div class="platter"><div class="record"><span>A</span></div><i class="arm"></i></div>
+            <span class="left"></span>
+          </div>
+          <div class="board" aria-hidden="true">
+            <p class="bpm"><b id="djBpm">---</b>BPM</p>
+            <div class="knobs">
+              <i id="knobAmid" class="knob a"></i><span>Medios</span><i id="knobBmid" class="knob b"></i>
+              <i id="knobAlow" class="knob a"></i><span>Graves</span><i id="knobBlow" class="knob b"></i>
+              <i id="knobAhpf" class="knob a"></i><span>Filtro</span><i id="knobBhpf" class="knob b"></i>
             </div>
-            <div id="plateB" class="plate b">
-              <div class="platter"><div class="record"><span>B</span></div><i class="arm"></i></div>
-              <strong>Plato B</strong><small>libre</small>
-            </div>
+            <div class="vols"><div class="vol a"><i id="volA"></i></div><div class="vol b"><i id="volB"></i></div></div>
+          </div>
+          <div id="plateB" class="plate b">
+            <strong>Plato B</strong><small>libre</small>
+            <canvas class="wave" width="300" height="56" aria-hidden="true"></canvas>
+            <div class="platter"><div class="record"><span>B</span></div><i class="arm"></i></div>
+            <span class="left"></span>
+          </div>
         </div>
         <div class="fader" aria-hidden="true"><b>A</b><div><i id="djFader"></i></div><b>B</b></div>
         <div id="djBeats" class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -229,7 +242,7 @@
         <div class="mix-bar" aria-hidden="true"><i id="djBar"></i></div>
         <h2 id="djTitle">Auto DJ</h2>
         <div class="chips"><span id="djKey" class="chip">Clave: —</span><span id="djLock" class="chip">BPM: —</span></div>
-        <div class="seek"><canvas id="djWave" width="640" height="88" aria-hidden="true"></canvas><input id="djSeek" type="range" min="0" max="1000" value="0" aria-label="Avance de la canción"></div>
+        <div class="seek"><input id="djSeek" type="range" min="0" max="1000" value="0" aria-label="Avance de la canción"></div>
         <p id="djTime" class="muted"></p>
         <div class="controls">
           <button id="djShuffle" type="button" class="btn ghost" aria-label="Aleatorio" data-icon="shuffle"></button>

@@ -460,17 +460,32 @@ body.has-update #status { display: none; }
 .console .stage:not(.video) { display: none; }
 .console h2 { margin: 4px 0 2px; font-size: 1.05rem; overflow-wrap: anywhere; }
 .console .muted { color: #8c9aab; margin: 0; }
-.plates { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.plate { --deck: var(--a); min-width: 0; display: grid; justify-items: center; gap: 2px; opacity: .55; transition: opacity .3s; }
+.plates { display: grid; grid-template-columns: minmax(0, 1fr) 108px minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.plate { --deck: var(--a); min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; opacity: .55; transition: opacity .3s; }
 .plate.b { --deck: var(--b); }
 .plate.loaded { opacity: 1; }
-.platter { position: relative; width: 100%; max-width: 190px; aspect-ratio: 1; margin-bottom: 4px; }
+.plate .wave { width: 100%; height: 30px; border-radius: 6px; background: #0b0e15; border-top: 2px solid var(--deck); }
+.plate .left { color: #8c9aab; font-size: .72rem; font-variant-numeric: tabular-nums; }
+.platter { position: relative; width: 100%; max-width: 190px; aspect-ratio: 1; margin: auto 0 2px; }
 .record { position: absolute; inset: 4%; border-radius: 50%; display: grid; place-items: center;
   background: conic-gradient(from 20deg, transparent, #ffffff1f 40deg, transparent 90deg, transparent 180deg, #ffffff14 220deg, transparent 270deg),
     repeating-radial-gradient(circle, #15181f 0 2px, #07080b 2px 4px);
   box-shadow: 0 0 0 3px #2a3244, 0 10px 22px #000a; }
-.record span { display: grid; place-items: center; width: 38%; aspect-ratio: 1; border-radius: 50%; font-weight: 800; font-size: 1.3rem; color: #10141b;
+.record span { display: grid; place-items: center; width: 38%; aspect-ratio: 1; border-radius: 50%; font-weight: 800; font-size: 1.1rem; color: #10141b;
   background: radial-gradient(circle, #0b0e15 0 9%, var(--deck) 11%); }
+/* mesa del centro */
+.board { display: flex; flex-direction: column; gap: 8px; padding: 8px 6px; border-radius: 12px; background: #0b0e15; border: 1px solid #29334a; }
+.board .bpm { margin: 0; font-size: .62rem; font-weight: 700; color: #8c9aab; letter-spacing: .08em; }
+.board .bpm b { display: block; font-size: 1.15rem; color: #eef3f8; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.knobs { display: grid; grid-template-columns: 26px 1fr 26px; gap: 6px 2px; align-items: center; }
+.knobs span { font-size: .6rem; font-weight: 700; color: #9fb0c5; }
+.knob { position: relative; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle, #232c3f 0 60%, #3a4560 62%); transform: rotate(var(--turn, 0deg)); transition: transform .12s linear; }
+.knob::after { content: ""; position: absolute; top: 2px; left: 12px; width: 2px; height: 9px; border-radius: 1px; background: var(--a); }
+.knob.b::after { background: var(--b); }
+.vols { display: flex; justify-content: center; gap: 30px; padding-block: 9px 3px; }
+.vol { position: relative; width: 5px; height: 52px; border-radius: 3px; background: #2a3244; }
+.vol i { position: absolute; left: -8px; bottom: 0; width: 21px; height: 9px; margin-bottom: -4px; border-radius: 3px; background: #dfe5ee; border-bottom: 3px solid var(--a); transition: bottom .1s linear; }
+.vol.b i { border-bottom-color: var(--b); }
 .plate.live .record { box-shadow: 0 0 0 3px var(--deck), 0 0 26px color-mix(in srgb, var(--deck) 55%, transparent); }
 .plate.spin .record { animation: fxSpin 1.8s linear infinite; }
 .arm { position: absolute; top: 0; right: 4%; width: 5px; height: 52%; border-radius: 3px; background: linear-gradient(#e8edf4, #7d8798);
@@ -492,7 +507,6 @@ body.has-update #status { display: none; }
 .mix-status { margin: 8px 0; font-size: .82rem; font-weight: 700; color: #9fb0c5; font-variant-numeric: tabular-nums; }
 .console.mixing .mix-status { color: var(--a); }
 .seek { margin-top: 4px; }
-.seek canvas { display: block; width: 100%; height: 44px; }
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 12px; padding: 4px; border-radius: 999px; background: #0b0e15; border: 1px solid #29334a; }
 .modes button { min-height: 36px; border: 0; border-radius: 999px; background: none; color: #9fb0c5; font-weight: 700; font-size: .82rem; }
 .modes button[aria-pressed="true"] { background: linear-gradient(90deg, var(--a), var(--b)); color: #0b0e15; }
