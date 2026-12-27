@@ -40,6 +40,14 @@
     return [{ url: text, title: info.title, uploader: info.uploader, duration: info.duration, thumbnail: info.thumbnail }];
   }
 
+  // Al borrar lo escrito en el buscador se quita la lista.
+  $('#scQuery').oninput = () => {
+    if ($('#scQuery').value.trim()) return;
+    turn++;
+    list.replaceChildren();
+    note.textContent = '';
+  };
+
   form.onsubmit = async event => {
     event.preventDefault();
     const text = $('#scQuery').value.trim(), mine = ++turn;
