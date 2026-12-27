@@ -433,24 +433,8 @@ window.Mixer = (() => {
 
   /* ---------- efectos de consola ---------- */
   function stopFx(d) {
-    if (d.braking) clearInterval(d.braking);
-    d.braking = 0;
     d.nodes?.fx.set('');
     fxPanel.paint();
-  }
-
-  // Freno de vinilo: la canción baja de velocidad y de tono hasta detenerse.
-  function brake(d) {
-    if (d.audio.paused || d.braking) return;
-    const from = d.audio.playbackRate, began = performance.now();
-    d.braking = setInterval(() => {
-      const left = 1 - (performance.now() - began) / 1300;
-      if (left > 0.08 && !d.audio.paused) return void (d.audio.playbackRate = Math.max(0.07, from * left));
-      clearInterval(d.braking);
-      d.braking = 0;
-      d.audio.pause();
-      d.audio.playbackRate = from;
-    }, 40);
   }
 
   // Giro atrás: la aguja sale disparada hacia atrás y vuelve a girar sola.
@@ -469,16 +453,16 @@ window.Mixer = (() => {
 
   const fxPanel = FxPanel($('#mixFx'), {
     sides: true,
-    extra: [['brake', 'FRENO', '#ff4d5e'], ['spin', 'ATRÁS', '#ff4d5e']],
+    extra: [['spin', '⟲ GIRO ATRÁS', '#ff4d5e']],
     unit: side => decks[side].nodes?.fx,
     tempo: side => (decks[side].bpm || 0) * decks[side].audio.playbackRate,
     check: (side, id) => {
       setup();
       const d = decks[side];
       if (!d.url) return `Primero pon una canción en el plato ${d.letter}.`;
-      return d.audio.paused && ['roll', 'brake', 'spin'].includes(id) ? `Pon a sonar el plato ${d.letter} y vuelve a tocar.` : '';
+      return d.audio.paused && [...DeckFx.HOLD, 'spin'].includes(id) ? `Pon a sonar el plato ${d.letter} y vuelve a tocar.` : '';
     },
-    tap: (id, side) => (id === 'brake' ? brake : backspin)(decks[side])
+    tap: (id, side) => backspin(decks[side])
   });
 
   /* ---------- scratch: tocar el plato frena el vinilo, moverlo lo "raya" y soltarlo lo relanza ---------- */
@@ -734,7 +718,7 @@ window.Mixer = (() => {
     d.q('.rate').ondblclick = () => { d.q('.rate').value = 0; setRate(d); };
     d.q('.eq').oninput = () => applySound(d);
     d.audio.onplay = () => { setup(); wake(); }; // también al reanudar desde la pantalla de bloqueo
-    d.audio.onpause = () => { if (d.nodes?.fx.active() === 'roll') stopFx(d); };
+    d.audio.onpause = () => { if (DeckFx.HOLD.includes(d.nodes?.fx.active())) stopFx(d); };
     bindJog(d);
   }
   $('#xfader').oninput = crossfade;

@@ -302,8 +302,8 @@ window.DJ = (() => {
   }
 
   function paint() {
-    // el roll repite un tramo: en pausa se apaga para que no siga sonando
-    if (!engine.playing() && engine.fx?.active() === 'roll') { engine.fx.set(''); fxPanel.paint(); }
+    // roll y subida suenan solos: en pausa se apagan
+    if (!engine.playing() && DeckFx.HOLD.includes(engine.fx?.active())) { engine.fx.set(''); fxPanel.paint(); }
     const playing = engine.playing(), deck = engine.deck;
     UI.set($('#djPlay'), playing ? 'pause' : 'play');
     $('#djTitle').textContent = deck ? deck.track.name : 'Auto DJ';
