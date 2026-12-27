@@ -1,4 +1,4 @@
-const CACHE = 'berex-v41';
+const CACHE = 'berex-v42';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'autoDjEngine.js', 'dj.js', 'fotos.js', 'estados.js', 'soundcloud.js', 'cohete.png', 'radio.js', 'mixer.js', 'scratch.js', 'fx.js', 'effects.css', 'effects.js', 'icon.svg', 'ui.js', 'banner.jpg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
 // Solo estos archivos pasan por el service worker: /api/* y /files/* nunca se interceptan.
 const STATIC = new Set(SHELL.map(file => new URL(file, self.location).pathname));

@@ -566,3 +566,12 @@ dialog.dlwin { width: min(92vw, 340px); }
 .sc-item img, .sc-item i { flex: none; width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: #ff7a2f33; }
 .sc-item div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sc-item p { margin: 2px 0 0; }
+/* Mi mix: listas plegables y salida de pantalla completa */
+.plate-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.plate-head h3 { margin: 0; }
+.plate-head .btn { flex: none; font-size: .8rem; }
+.plate-lists.folded ol, .plate-lists.folded > p { display: none; }
+.mixer .exit-full { display: none; }
+body.mixing .mixer .exit-full { display: block; position: fixed; z-index: 9; top: calc(6px + env(safe-area-inset-top, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
+  min-height: 38px; padding: 6px 16px; border: 2px solid #fff; border-radius: 999px; background: #d92d3a; color: #fff; font-weight: 800; }
+body.mixing .mixer { padding-top: 50px; }

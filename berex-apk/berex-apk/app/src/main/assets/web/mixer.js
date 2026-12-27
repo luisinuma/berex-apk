@@ -206,6 +206,28 @@ window.Mixer = (() => {
     return d.list.map(id => known.get(id)).filter(Boolean);
   };
   const saveList = d => store.set('berex.mix.' + d.letter, d.list);
+  // La misma canción descargada dos veces ("tema" y "tema (1)") cuenta como una sola.
+  const songKey = t => t.name.toLowerCase().replace(/\s*\(\d+\)$/, '').trim();
+  const has = (d, track) => songsOf(d).some(t => songKey(t) === songKey(track));
+
+  // Una canción va en un solo plato (si quedó en los dos, se queda en el A).
+  function unrepeat() {
+    const seen = new Set();
+    for (const d of decks) {
+      const extra = new Set();
+      for (const t of songsOf(d)) {
+        if (seen.has(songKey(t)) && !(t === d.track && !d.audio.paused)) extra.add(t.id);
+        seen.add(songKey(t));
+      }
+      if (!extra.size) continue;
+      d.list = d.list.filter(id => !extra.has(id));
+      saveList(d);
+      if (d.track && extra.has(d.track.id)) {
+        const next = songsOf(d)[0];
+        if (next) load(d, next); else eject(d);
+      } else label(d);
+    }
+  }
 
   function label(d) {
     const songs = songsOf(d), at = songs.indexOf(d.track);
@@ -214,7 +236,9 @@ window.Mixer = (() => {
   }
 
   function addToPlate(d, track) {
-    if (!d.list.includes(track.id)) { d.list.push(track.id); saveList(d); }
+    if (has(other(d), track)) return toast(`Esa canción ya está en el plato ${other(d).letter}.`);
+    if (!has(d, track)) { d.list.push(track.id); saveList(d); }
+    else if (!d.list.includes(track.id)) return;
     if (!d.track) load(d, track);
     else label(d);
     renderLists();
@@ -254,6 +278,7 @@ window.Mixer = (() => {
 
   // Cambió "Mi música": se recuperan los platos vacíos y se repintan las listas.
   function refresh() {
+    unrepeat();
     if (!$('#djManual').hidden) for (const d of decks) if (!d.track && songsOf(d).length) load(d, songsOf(d)[0]);
     renderLists();
   }
@@ -588,7 +613,15 @@ window.Mixer = (() => {
   }
 
   function fillPicker() {
-    $('#pickList').replaceChildren(...window.DJ.tracks().map(track => {
+    // No salen las que ya están en el otro plato ni las copias repetidas.
+    const seen = new Set(songsOf(pickerDeck).map(songKey));
+    const free = window.DJ.tracks().filter(track => {
+      if (pickerDeck.list.includes(track.id)) return true;
+      if (has(other(pickerDeck), track) || seen.has(songKey(track))) return false;
+      seen.add(songKey(track));
+      return true;
+    });
+    $('#pickList').replaceChildren(...free.map(track => {
       const video = track.type.startsWith('video');
       const inside = pickerDeck.list.includes(track.id);
       // cada toque la pone o la quita del plato; se pueden elegir varias
@@ -617,6 +650,15 @@ window.Mixer = (() => {
     for (const track of window.DJ.tracks()) if (!had.has(track.id)) addToPlate(d, track);
     fillPicker();
   };
+  // Las listas se pliegan cuando ya elegiste; los botones "Añadir" quedan a la mano.
+  function fold(on) {
+    $('#plateLists').classList.toggle('folded', on);
+    $('#plateToggle').textContent = on ? 'Ver listas' : 'Ocultar';
+    $('#plateToggle').setAttribute('aria-expanded', String(!on));
+  }
+  fold(decks.some(d => d.list.length));
+  $('#plateToggle').onclick = () => fold(!$('#plateLists').classList.contains('folded'));
+  $('#picker').addEventListener('close', () => fold(decks.some(d => songsOf(d).length)));
   for (const button of $$('#plateLists [data-add]')) button.onclick = () => openPicker(decks[button.dataset.add === 'A' ? 0 : 1]);
 
   for (const d of decks) {
@@ -668,6 +710,7 @@ window.Mixer = (() => {
     } catch { /* el navegador no permite girar: se usa como está */ }
   }
   $('#fullBtn').onclick = fullscreen;
+  $('#exitFull').onclick = fullscreen; // siempre a la vista en pantalla completa
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && document.body.classList.contains('mixing')) fullscreen();
   });

@@ -270,6 +270,7 @@
       </div>
       <div id="djManual" hidden>
         <div class="mixer">
+          <button type="button" id="exitFull" class="exit-full">✕ Salir</button>
           <div class="waves"><canvas id="waveA" width="900" height="34"></canvas><canvas id="waveB" width="900" height="34"></canvas></div>
           <section id="deckABox" class="deck a" aria-label="Plato A"></section>
           <section id="deckBBox" class="deck b" aria-label="Plato B"></section>
@@ -300,7 +301,7 @@
           </div>
         </div>
         <div id="plateLists" class="card plate-lists">
-          <h3>Música en cada plato</h3>
+          <div class="plate-head"><h3>Música en cada plato</h3><button type="button" id="plateToggle" class="btn ghost" aria-expanded="true">Ocultar</button></div>
           <div class="plate-cols">
             <section class="a"><h4>Plato A <small id="countA"></small></h4><ol id="queueA"></ol><button type="button" class="btn ghost" data-add="A">Añadir a A</button></section>
             <section class="b"><h4>Plato B <small id="countB"></small></h4><ol id="queueB"></ol><button type="button" class="btn ghost" data-add="B">Añadir a B</button></section>
