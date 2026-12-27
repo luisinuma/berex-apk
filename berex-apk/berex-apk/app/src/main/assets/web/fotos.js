@@ -284,6 +284,13 @@
     if (track === current) paint(picture, found.name, key);
   };
 
+  // Al quitar una canción se libera su imagen.
+  function forget(track) {
+    const own = ownUrls.get(track);
+    if (own) URL.revokeObjectURL(own.url);
+    ownUrls.delete(track);
+  }
+
   window.addEventListener('online', () => {
     prepare(window.DJ?.tracks() || []);
     const track = current;
@@ -291,5 +298,5 @@
     show(track);
   });
 
-  window.ArtistPhoto = { show, read, prepare, picture, decorate };
+  window.ArtistPhoto = { show, read, prepare, picture, decorate, forget };
 })();

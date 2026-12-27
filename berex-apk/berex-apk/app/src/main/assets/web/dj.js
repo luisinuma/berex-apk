@@ -140,6 +140,7 @@ window.DJ = (() => {
     engine.remove(track.id);
     render();
     window.Mixer?.forget(track);
+    window.ArtistPhoto?.forget(track);
     try { await inStore('readwrite', s => s.delete(track.id)); } catch { /* solo estaba en memoria */ }
   }
 
