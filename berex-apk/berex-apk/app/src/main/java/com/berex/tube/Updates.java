@@ -73,14 +73,23 @@ final class Updates {
     static void notifyIfNew(Context context) { announce(context, latest()); }
 
     /** Notificación del celular, una sola vez por cada versión. */
-    static synchronized void announce(Context context, int version) {
+    static synchronized boolean announce(Context context, int version) {
         SharedPreferences saved = context.getSharedPreferences("updates", Context.MODE_PRIVATE);
-        if (version <= installed(context) || version == saved.getInt("notified", 0)) return;
+        if (version <= installed(context) || version == saved.getInt("notified", 0)) return false;
         PendingIntent download = PendingIntent.getActivity(context, JOB, new Intent(Intent.ACTION_VIEW, Uri.parse(APK)), PendingIntent.FLAG_IMMUTABLE);
         // si las notificaciones están apagadas no se marca: se intentará de nuevo cuando las active
         if (post(context, JOB, "Nueva versión de BEREX TUBE", "Toca para descargar la versión 1." + version, download)) {
             saved.edit().putInt("notified", version).apply();
+            return true;
         }
+        return false;
+    }
+
+    /** El sonido de notificación del celular, para la ventana flotante. Calla si está en silencio. */
+    static void chime(Context context) {
+        android.media.Ringtone tone = android.media.RingtoneManager.getRingtone(context,
+                android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION));
+        if (tone != null) tone.play();
     }
 
     /** Aviso de prueba, con el mismo sonido que el de versión nueva. false si el celular lo tiene bloqueado. */
@@ -103,6 +112,7 @@ final class Updates {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(context, CHANNEL) : new Notification.Builder(context);
         if (Build.VERSION.SDK_INT < 26) builder.setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE).setPriority(Notification.PRIORITY_HIGH);
         manager.notify(id, builder.setContentTitle(title)
+                .setColor(0xFFE9B64A) // amarillo
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setLargeIcon(android.graphics.drawable.Icon.createWithResource(context, context.getApplicationInfo().icon)) // el de la app
