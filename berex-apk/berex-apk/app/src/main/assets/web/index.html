@@ -430,9 +430,10 @@
       <h2>Radios del Perú</h2>
       <button type="button" class="btn primary block car-open" data-icon="car" hidden><span>Modo carro</span></button>
       <input id="radioSearch" type="search" placeholder="Buscar emisora o ciudad" aria-label="Buscar emisora">
-      <button id="radioAdd" type="button" class="btn ghost block" data-icon="plus"><span>Agregar emisora</span></button>
       <div id="radioChips" class="radio-chips">
-        <button type="button" data-region="all" aria-pressed="true">Todas</button>
+        <button type="button" data-region="top" aria-pressed="true">Principales</button>
+        <button type="button" data-region="lima" aria-pressed="false">Lima</button>
+        <button type="button" data-region="all" aria-pressed="false">Todas</button>
         <button type="button" data-region="costa" aria-pressed="false">Costa</button>
         <button type="button" data-region="sierra" aria-pressed="false">Sierra</button>
         <button type="button" data-region="selva" aria-pressed="false">Selva</button>
@@ -461,18 +462,6 @@
     </div>
   </dialog>
 
-  <dialog id="radioDialog" class="sheet" aria-labelledby="radioDialogTitle">
-    <h2 id="radioDialogTitle">Agregar emisora</h2>
-    <form id="radioForm">
-      <label>Nombre<input id="radioNewName" required maxlength="60" placeholder="RTV Total"></label>
-      <label>Ciudad<input id="radioNewCity" maxlength="40" placeholder="Yurimaguas"></label>
-      <label>Región<select id="radioNewRegion"><option value="selva">Selva</option><option value="sierra">Sierra</option><option value="costa">Costa</option></select></label>
-      <label>Enlace de la radio o de su página<input id="radioNewUrl" required inputmode="url" autocapitalize="off" placeholder="https://..."></label>
-      <p id="radioNewNote" class="muted" role="status"></p>
-      <button id="radioSave" class="btn primary block">Guardar y escuchar</button>
-      <button id="radioCancel" type="button" class="btn ghost block">Cancelar</button>
-    </form>
-  </dialog>
 
   <dialog id="statusDialog" class="sheet" aria-label="Estado">
     <div id="statusView"></div>

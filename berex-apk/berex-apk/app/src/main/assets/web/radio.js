@@ -53,7 +53,7 @@
   let stations = store.get('berex.radio.list', []);
   let favorites = store.get('berex.radio.fav', []); // se guardan completas
   let mine = store.get('berex.radio.mine', []); // las que agrega el usuario
-  let filter = 'all', current = null, loading = false, loaded = false;
+  let filter = 'top', current = null, loading = false, loaded = false;
   let watchdog = 0, proxied = false, checking = false;
   let inPage = false, captured = false; // suena desde la página de la emisora / ya se intentó sacar su audio
   const app = window.Android?.openStation ? window.Android : null; // solo en el celular
@@ -184,19 +184,68 @@
     box.style.setProperty('--hue', [...station.name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7));
     // primero la imagen directa; si no abre, la app la busca (también en la página de la emisora)
     const page = station.picture ?? ownPage(station.art || station.page || station.home || '');
-    const search = station.logo || page ? `/api/logo?u=${encodeURIComponent(station.logo)}&page=${encodeURIComponent(page)}` : '';
-    if (search) box.append(el('img', {
-      src: station.logo || search, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
-      onerror: e => { if (e.target.getAttribute('src') === station.logo && station.logo) e.target.src = search; else e.target.remove(); },
+    const query = (u, p) => u || p ? `/api/logo?u=${encodeURIComponent(u)}&page=${encodeURIComponent(p)}` : '';
+    const sources = (station.official ? [query('', station.official), station.logo, query(station.logo, page)]
+      : [station.logo, query(station.logo, page)]).filter(Boolean);
+    let at = 0;
+    if (sources.length) box.append(el('img', {
+      src: sources[0], alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
+      onerror: e => { if (++at < sources.length) e.target.src = sources[at]; else e.target.remove(); },
       onload: e => { if (e.target.naturalWidth < 16) e.target.remove(); } // imagen vacía: queda la ficha
     }));
     return box;
   }
 
+  // Emisoras principales de la capital; la dirección de audio sale del directorio en vivo.
+  // Las emisoras más reconocidas del país. El 3.er dato es su página oficial: de ahí salen el logo original
+  // y, si el directorio no la tiene, también el audio. Se comparan sin "radio", "FM" ni frecuencia.
+  const TOP = [
+    ['RPP', 'rpp( noticias)?', 'https://rpp.pe/'], ['Onda Cero', 'onda ?cero', 'https://www.ondacero.com.pe/'],
+    ['Radio Corazón', 'corazon', 'https://corazon.pe/'], ['Radio Moda', 'moda( te mueve)?', 'https://www.moda.com.pe/radioenvivo/'],
+    ['La Zona', 'zona'], ['Studio 92', 'studio ?92', 'https://www.studio92.com/'],
+    ['Ritmo Romántica', 'ritmo romantica', 'https://ritmoromantica.pe/radioenvivo'], ['La Karibeña', 'karibena'],
+    ['Panamericana', 'panamericana', 'https://www.radiopanamericana.com/'], ['Nueva Q', 'nueva ?q'], ['Radiomar', '(radio)?mar( plus)?'],
+    ['Exitosa', 'exitosa( noticias)?'], ['La Kalle', 'kalle'], ['Z Rock & Pop', 'z rock( (and )?pop)?'],
+    ['La Inolvidable', 'inolvidable', 'https://www.lainolvidable.pe/radioenvivo/'], ['Oxígeno', 'oxigeno', 'https://www.oxigeno.com.pe/'],
+    ['Radio Felicidad', 'felicidad', 'https://felicidad.com.pe/'], ['Radio Capital', 'capital', 'https://capital.com.pe/'],
+    ['La Mega', 'mega( mix)?'], ['Radio Oasis', 'oasis( rock pop)?'], ['Doble Nueve', 'doble (nueve|9)'], ['Viva FM', 'viva'],
+    ['Radio Mágica', 'magica'], ['Nuevo Tiempo', 'nuevo tiempo'], ['Perú Cumbia', 'peru cumbia'], ['Ovación', 'ovacion( deportes)?'],
+    ['Radio Uno', 'uno'], ['Radio María', 'maria'], ['Perú Folk', 'peru ?folk'], ['Inca Sat', 'inca ?sat'], ['Radio Nova', 'nova'],
+    ['San Borja', 'san borja( com)?'], ['Radio Éxito', 'exito'], ['RRi', 'rri'], ['Radio Nacional', 'nacional( del)?'],
+    ['Radio Comas', 'comas'], ['Turbo Mix', '(grupo )?turbo mix'], ['Radio Élite', 'elite'], ['Filarmonía', 'filarmonia']
+  ].map(([name, words, page]) => ({ name, match: new RegExp(`^(${words})$`), page }));
+  const fromLima = s => /\b(lima|callao)\b/.test(plain(`${s.state} ${s.name}`));
+
+  // De cada marca, una sola: primero la que suena y dice ser de Lima, y nunca la de sierra o selva.
+  function top() {
+    const pool = [...stations].filter(s => !['sierra', 'selva'].includes(s.region))
+      .sort((a, b) => dead.has(a.id) - dead.has(b.id) || fromLima(b) - fromLima(a));
+    const list = [], used = new Set();
+    for (const { name, match, page } of TOP) {
+      const same = pool.filter(s => match.test(sameName(s.name)));
+      const one = same.find(s => !used.has(s.id));
+      same.forEach(s => used.add(s.id));
+      const art = page ? { official: page } : {};
+      if (one) list.push({ ...one, ...art, name });
+      // no está en el directorio: el audio se busca en su página al tocarla
+      else if (page) {
+        const id = 'top-' + plain(name).replace(/[^a-z0-9]+/g, '');
+        list.push({ id, name, state: 'Lima', region: 'costa', page, url: found[id] || '', logo: '', ...art });
+      }
+    }
+    return { list, used };
+  }
+
+  function lima() {
+    const { list, used } = top();
+    return [...list, ...unique(pool().filter(s => fromLima(s) && !used.has(s.id)))];
+  }
+  const pool = () => [...stations].sort((a, b) => dead.has(a.id) - dead.has(b.id));
+
   function visible() {
     const words = plain($('#radioSearch').value).trim();
-    const pool = filter === 'fav' ? unique(favorites) : everything();
-    return pool.filter(s => (filter === 'all' || filter === 'fav' || s.region === (filter === 'other' ? '' : filter))
+    const pool = filter === 'fav' ? unique(favorites) : filter === 'lima' ? lima() : filter === 'top' ? top().list : everything();
+    return pool.filter(s => (['all', 'fav', 'lima', 'top'].includes(filter) || s.region === (filter === 'other' ? '' : filter))
       && (!words || plain(`${s.name} ${s.state}`).includes(words)))
       .sort((a, b) => dead.has(a.id) - dead.has(b.id)); // las que no responden, al final
   }
@@ -320,29 +369,6 @@
     if (current?.id === station.id) close(); else render();
   }
 
-  async function add(event) {
-    event.preventDefault();
-    const name = $('#radioNewName').value.trim(), city = $('#radioNewCity').value.trim();
-    let link = $('#radioNewUrl').value.trim();
-    if (!link) return;
-    if (!/^https?:\/\//i.test(link)) link = 'https://' + link;
-    $('#radioSave').disabled = true;
-    $('#radioNewNote').textContent = 'Buscando el audio…';
-    const url = await findAudio(link);
-    $('#radioSave').disabled = false;
-    if (!$('#radioDialog').open) return;
-    if (!url) {
-      $('#radioNewNote').textContent = 'No encontré el audio en ese enlace. Pide a la radio su “enlace de transmisión en vivo”.';
-      return;
-    }
-    const station = { id: 'mia-' + Date.now(), name: name || 'Mi emisora', url, logo: '', state: city, region: $('#radioNewRegion').value, own: true };
-    mine = [station, ...mine];
-    store.set('berex.radio.mine', mine);
-    $('#radioDialog').close();
-    render();
-    play(station);
-  }
-
   async function check() {
     if (checking) { checking = false; return; }
     const list = visible().filter(s => s.page ? found[s.id] : s.url);
@@ -420,9 +446,6 @@
   $('#radioSearch').oninput = render;
   $('#radioRetry').onclick = load;
   $('#radioCheck').onclick = check;
-  $('#radioAdd').onclick = () => { $('#radioForm').reset(); $('#radioNewNote').textContent = ''; $('#radioSave').disabled = false; $('#radioDialog').showModal(); };
-  $('#radioCancel').onclick = () => $('#radioDialog').close();
-  $('#radioForm').onsubmit = add;
   for (const chip of $$('#radioChips button')) chip.onclick = () => {
     filter = chip.dataset.region;
     $$('#radioChips button').forEach(c => c.setAttribute('aria-pressed', String(c === chip)));
