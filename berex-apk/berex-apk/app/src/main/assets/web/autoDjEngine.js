@@ -15,6 +15,9 @@
   } else root.AutoDj = api;
 })(typeof self !== 'undefined' ? self : this, function () {
   const VERSION = 2;
+  const REV = 1;          // revisión del análisis: si sube, se vuelve a medir sin cambiar VERSION
+  const MAX_SECONDS = 720; // canciones de más de 12 min no se analizan (memoria del celular)
+  const OVERLAP = ['larga', 'bajos', 'filtro']; // mezclas donde las dos suenan juntas un buen rato
   const HOP = 200;       // medidas por segundo
   const BLOCK = 30;      // el pulso se reajusta cada 30 s
   const PHRASE = 16;     // golpes por frase musical
@@ -170,19 +173,24 @@
   function analyzeSamples(data, rate) {
     const hop = Math.floor(rate / HOP), count = Math.floor(data.length / hop);
     const fps = rate / hop; // medidas reales por segundo (no son exactamente 200)
-    const onset = new Float32Array(count), rms = new Float32Array(count);
+    const onset = new Float32Array(count), rms = new Float32Array(count), middle = new Float32Array(count);
     const k = 1 - Math.exp(-2 * Math.PI * 150 / rate);
-    let low = 0, lastLow = 0, lastAll = 0, peak = 0;
+    const k1 = 1 - Math.exp(-2 * Math.PI * 400 / rate), k2 = 1 - Math.exp(-2 * Math.PI * 3000 / rate);
+    let low = 0, lastLow = 0, lastAll = 0, peak = 0, under = 0, over = 0;
     for (let i = 0; i < count; i++) {
-      let bass = 0, all = 0;
+      let bass = 0, all = 0, mid = 0;
       for (let j = i * hop; j < (i + 1) * hop; j++) {
         const v = data[j];
         low += k * (v - low);
         bass += low * low;
         all += v * v;
+        under += k1 * (v - under);
+        over += k2 * (v - over);
+        mid += (over - under) * (over - under); // de 400 a 3000 Hz, donde viven las voces
         if (Math.abs(v) > peak) peak = Math.abs(v);
       }
       rms[i] = Math.sqrt(all / hop);
+      middle[i] = Math.sqrt(mid / hop);
       // golpe = subida brusca de energía, sobre todo en los graves
       onset[i] = Math.max(0, bass - lastLow) + 0.25 * Math.max(0, all - lastAll);
       lastLow = bass; lastAll = all;
@@ -201,7 +209,7 @@
     let leave = halves.length - 1;
     while (leave > 0 && halves[leave] < usual * 0.2) leave--;
     const info = {
-      v: VERSION, duration, bpm: 0, phases: [], downbeat: 0, phrase: 0, camelot: '', peak: peak || 1,
+      v: VERSION, rev: REV, vocalIn: 0, duration, bpm: 0, phases: [], downbeat: 0, phrase: 0, camelot: '', peak: peak || 1,
       cueIn: Math.min(30, enter), end: Math.min(duration, (leave + 1) / 2), lufs: loudness(data, rate),
       energy: 5, sections: {}, wave: []
     };
@@ -261,13 +269,28 @@
       if (rise > jump) { jump = rise; drop = parts[i].at; }
     }
     info.sections = { introEnd, buildUp: Math.max(0, drop - unit * 2), drop, outroStart };
+    // estimación: compás en que entra algo fuerte en la zona de la voz, comparado con el arranque
+    const share = p => {
+      const a = clamp(Math.round(p.at * fps), 0, count), b = clamp(Math.round((p.at + unit) * fps), 0, count);
+      let m = 0, t = 0;
+      for (let i = a; i < b; i++) { m += middle[i]; t += rms[i]; }
+      return t ? m / t : 0;
+    };
+    const heard = parts.filter(p => p.at >= info.cueIn - 0.1);
+    if (heard.length > 4) {
+      const usualMid = (share(heard[0]) + share(heard[1])) / 2;
+      const rises = p => p.level > ref * 0.4 && share(p) > usualMid + 0.15;
+      for (let i = 2; i + 1 < heard.length; i++) if (rises(heard[i]) && rises(heard[i + 1])) { info.vocalIn = heard[i].at; break; }
+    }
     return info;
   }
 
   const emptyInfo = () => ({
-    v: VERSION, duration: 0, bpm: 0, phases: [], downbeat: 0, phrase: 0, camelot: '', peak: 1,
+    v: VERSION, rev: REV, vocalIn: 0, duration: 0, bpm: 0, phases: [], downbeat: 0, phrase: 0, camelot: '', peak: 1,
     cueIn: 0, end: 0, lufs: null, energy: 5, sections: {}, wave: []
   });
+
+  const fresh = info => info?.v === VERSION && info.rev === REV;
 
   /* =================== golpes, compases y frases =================== */
   const beatLength = info => (info?.bpm ? 60 / info.bpm : 0);
@@ -285,6 +308,19 @@
     if (!step) return time;
     const length = step * size, anchor = (size >= PHRASE ? info.phrase : info.downbeat) % length;
     return beatNear(info, anchor + Math[way]((time - anchor) / length - (way === 'floor' ? -1e-3 : way === 'ceil' ? 1e-3 : 0)) * length);
+  }
+
+  /** false si el pulso se corre de un tramo a otro (grabación en vivo, ritmo irregular). */
+  function steady(info) {
+    const step = beatLength(info), phases = info?.phases;
+    if (!step || !phases || phases.length < 3) return true;
+    let moved = 0;
+    for (let i = 1; i < phases.length - 1; i++) {
+      let drift = (phases[i] - phases[i - 1]) / step;
+      drift -= Math.round(drift);
+      if (Math.abs(drift) > 0.15) moved++;
+    }
+    return moved <= (phases.length - 2) / 3;
   }
 
   /* =================== armonía y tempo =================== */
@@ -321,64 +357,76 @@
   function plan(from, to, mode = 'club', { canFx = true, turn = 0, rate = 1 } = {}) {
     const base = MODES[mode] || MODES.club;
     const result = (kind, beats, reason) => ({ kind, beats, reason, seconds: base.seconds });
+    // dos canciones juntas: corto si el ritmo se mueve, y antes de que cante la que entra
+    const fit = choice => {
+      if (!OVERLAP.includes(choice.kind)) return choice;
+      if (!steady(from) || !steady(to)) return { ...choice, beats: Math.min(choice.beats, 8), reason: 'ritmo variable: mezcla corta' };
+      if (to.vocalIn > to.cueIn) {
+        const room = (to.vocalIn - to.cueIn) / beatLength(to);
+        let { beats } = choice;
+        while (beats > 8 && room < beats / 2) beats /= 2;
+        if (beats < choice.beats) return { ...choice, beats, reason: 'para no pisar la voz' };
+      }
+      return choice;
+    };
     if (!canFx) return result('fundido', base.beats, 'sin consola de audio');
     if (!from?.bpm || !to?.bpm) return result('bajos', base.beats, 'sin ritmo claro: cambio de EQ prudente');
     const { locked } = lockTempo(from.bpm * rate, to.bpm);
     const key = harmony(from.camelot, to.camelot), leap = Math.abs(to.energy - from.energy);
     if (!locked && (!key.ok || leap >= 2.5)) return result('corte', 8, 'estilos muy distintos');
     if (!locked) return result('eco', 8, 'ritmos distintos');
-    if (!key.ok && key.score < 0.5) return result('filtro', 8, 'claves que chocan: sin juntar melodías');
-    if (mode === 'suave') return leap >= 2.5 ? result('eco', 16, 'gran salto de energía') : result('larga', 32, 'transición de radio');
-    if (mode === 'club') return leap >= 2.5 ? result('eco', 8, 'gran salto de energía') : result(turn % 2 ? 'filtro' : 'bajos', 16, 'mezcla de club');
-    const kind = ['drop', 'eco', 'freno'][turn % 3];
-    return result(kind, kind === 'drop' ? 8 : 4, 'cambio con fuerza');
+    if (!key.ok && key.score < 0.5) return fit(result('filtro', 8, 'claves que chocan: sin juntar melodías'));
+    if (mode === 'suave') return leap >= 2.5 ? result('eco', 16, 'gran salto de energía') : fit(result('larga', 32, 'transición de radio'));
+    if (mode === 'club') return leap >= 2.5 ? result('eco', 8, 'gran salto de energía') : fit(result(turn % 2 ? 'filtro' : 'bajos', 16, 'mezcla de club'));
+    return result(['drop', 'eco', 'freno'][turn % 3], 8, 'cambio con fuerza');
   }
 
-  /** Posición de la consola en el punto k (0 a 1) de la mezcla. No toca el audio: solo calcula. */
+  /* Posición de la consola en el punto k (0 a 1) de la mezcla. No toca el audio: solo calcula.
+     El cambio (swap) cae a la mitad, así siempre coincide con el inicio de un compás. */
   function envelope(kind, k) {
     const side = () => ({ gain: 1, low: 0, mid: 0, high: 0, hpf: 10, send: 0, dry: 1 });
     const out = side(), enter = side();
     const up = Math.sin(clamp(k, 0, 1) * Math.PI / 2), down = Math.cos(clamp(k, 0, 1) * Math.PI / 2);
-    let brake = 1, swap = 0.5;
-    if (kind === 'larga') {
-      enter.gain = Math.sin(clamp(k * 2, 0, 1) * Math.PI / 2);
+    const swap = 0.5, after = clamp((k - swap) / 0.2, 0, 1); // 0 antes del cambio, 1 poco después
+    let brake = 1;
+    // una sola voz y un solo bajo al frente: la que entra espera con medios y graves recortados
+    const trade = mids => {
       enter.low = k < swap ? -26 : 0;
-      enter.mid = -9 * clamp(1 - k * 1.6, 0, 1);
+      out.low = k < swap ? 0 : -26;
+      enter.mid = -mids * (1 - after);
+      out.mid = after ? -18 * after : 0;
+    };
+    if (kind === 'larga') {
+      trade(12);
+      enter.gain = Math.sin(clamp(k * 2, 0, 1) * Math.PI / 2);
       enter.high = -6 * clamp(1 - k * 2, 0, 1);
       out.gain = k < swap ? 1 : Math.cos((k - swap) * Math.PI);
-      out.low = k < swap ? 0 : -26;
-      out.mid = -12 * clamp((k - swap) * 2, 0, 1);
       out.high = -6 * k;
     } else if (kind === 'bajos') {
+      trade(10);
       enter.gain = Math.min(1, k * 2);
-      enter.low = k < swap ? -26 : 0;
-      out.gain = k < swap ? 1 : Math.max(0, (1 - k) * 2);
-      out.low = k < swap ? 0 : -26;
+      out.gain = k < 0.6 ? 1 : Math.max(0, (1 - k) / 0.4);
     } else if (kind === 'filtro') {
+      trade(9);
       enter.gain = up;
-      enter.low = k < swap ? -20 : 0;
       out.gain = down;
-      out.hpf = 20 * 200 ** k;
-      out.low = k < swap ? 0 : -26;
+      out.hpf = k < swap ? 10 : 10 * 400 ** ((k - swap) / (1 - swap)); // sube después del cambio de bajos
     } else if (kind === 'eco') {
-      swap = 0.4;
       enter.gain = Math.min(1, k * 1.8);
-      enter.low = k < swap ? -20 : 0;
-      out.send = k >= 0.15 && k < 0.5 ? 0.85 : 0;
+      enter.low = k < swap ? -26 : 0;
+      enter.mid = -10 * (1 - after);
+      out.send = k >= 0.25 && k < swap ? 0.8 : 0;
       out.dry = k < swap ? 1 : 0;
     } else if (kind === 'drop' || kind === 'corte') {
-      swap = kind === 'drop' ? 0.75 : 0.8;
       const gap = k >= swap - 0.02 && k < swap; // silencio mínimo antes de soltar
       enter.gain = k >= swap ? 1 : 0;
-      out.gain = 1;
+      out.gain = gap ? 0 : 1;
       out.hpf = 20 * 75 ** clamp(k / swap, 0, 1);
-      out.send = k >= swap - 0.2 && k < swap - 0.02 ? 0.8 : 0;
+      out.send = k >= swap - 0.2 && k < swap - 0.02 ? 0.7 : 0;
       out.dry = k >= swap - 0.02 ? 0 : 1;
-      if (gap) out.gain = 0;
     } else if (kind === 'freno') {
-      swap = 0.6;
       brake = Math.max(0.12, 1 - k / swap * 0.9);
-      out.gain = k < 0.35 ? 1 : Math.max(0, (swap - k) / (swap - 0.35));
+      out.gain = k < 0.3 ? 1 : Math.max(0, (swap - k) / (swap - 0.3));
       enter.gain = k >= swap ? 1 : 0;
     } else {
       enter.gain = up;
@@ -389,24 +437,50 @@
 
   /* =================== en la página: análisis y platos =================== */
   const script = typeof document !== 'undefined' ? document.currentScript?.src : '';
-  let worker = null, jobs = new Map(), lastJob = 0;
+  let worker = null, jobs = new Map(), lastJob = 0, rest = 0;
 
-  function inWorker(samples, rate) {
+  const closeWorker = () => { worker?.terminate(); worker = null; };
+
+  function inWorker(samples, rate, control) {
     return new Promise((resolve, reject) => {
+      clearTimeout(rest);
       if (!worker) {
         worker = new Worker(script);
-        worker.onmessage = e => { jobs.get(e.data.id)?.resolve(e.data.info); jobs.delete(e.data.id); };
-        worker.onerror = () => { jobs.forEach(job => job.reject(new Error())); jobs.clear(); worker = null; };
+        worker.onmessage = e => {
+          jobs.get(e.data.id)?.resolve(e.data.info);
+          jobs.delete(e.data.id);
+          if (!jobs.size) rest = setTimeout(closeWorker, 8000); // suelta la memoria cuando no hay trabajo
+        };
+        worker.onerror = () => { jobs.forEach(job => job.reject(new Error())); jobs.clear(); closeWorker(); };
       }
       const id = ++lastJob;
       jobs.set(id, { resolve, reject });
+      control.abort = () => { jobs.delete(id); closeWorker(); reject(new Error('cancelado')); };
       worker.postMessage({ id, samples, rate }, [samples.buffer]);
     });
   }
 
-  async function analyzeBlob(blob) {
-    if (blob.size > 90e6) return null; // videos muy largos: se mezclan sin análisis
+  // Duración sin decodificar, para no cargar en memoria un video de una hora.
+  const lengthOf = blob => new Promise(done => {
+    const probe = new Audio(), url = URL.createObjectURL(blob);
+    const end = seconds => {
+      clearTimeout(limit);
+      probe.onloadedmetadata = probe.onerror = null;
+      probe.removeAttribute('src');
+      URL.revokeObjectURL(url);
+      done(seconds);
+    };
+    const limit = setTimeout(() => end(0), 4000);
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => end(Number.isFinite(probe.duration) ? probe.duration : 0);
+    probe.onerror = () => end(0);
+    probe.src = url;
+  });
+
+  async function analyzeBlob(blob, control = {}) {
+    if (blob.size > 90e6 || await lengthOf(blob) > MAX_SECONDS || control.cancelled) return null; // se mezcla sin análisis
     const buffer = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(await blob.arrayBuffer());
+    if (control.cancelled) return null;
     const mono = () => {
       const data = new Float32Array(buffer.length);
       for (let c = 0; c < buffer.numberOfChannels; c++) {
@@ -415,7 +489,9 @@
       }
       return data;
     };
-    try { return await inWorker(mono(), buffer.sampleRate); } catch { return analyzeSamples(mono(), buffer.sampleRate); }
+    try { return await inWorker(mono(), buffer.sampleRate, control); } catch {
+      return control.cancelled ? null : analyzeSamples(mono(), buffer.sampleRate);
+    }
   }
 
   class Engine {
@@ -436,7 +512,9 @@
       this.failures = 0;
       this.trail = [];
       this.played = new Set();
-      this.queue = Promise.resolve();
+      this.waiting = [];    // canciones por analizar
+      this.current = null;  // la que se está analizando
+      this.busy = false;
       this.ctx = null;
     }
 
@@ -448,32 +526,62 @@
     remove(id) {
       const track = this.tracks.find(t => t.id === id);
       if (!track) return;
+      if (this.current?.track === track) this.current.cancel();
+      this.waiting = this.waiting.filter(job => {
+        if (job.track !== track) return true;
+        delete track.studying;
+        job.done(null);
+        return false;
+      });
       if (this.pending?.deck.track === track) this.discard();
       this.tracks = this.tracks.filter(t => t !== track);
       if (this.deck?.track === track) this.stop();
       this.changed();
     }
 
-    // Una canción a la vez; lo que ya venga con "bpm" o "camelot" manda sobre lo detectado.
-    analyze(track) {
-      if (track.info?.v === VERSION) return Promise.resolve(track.info);
-      return track.studying ||= this.queue = this.queue.then(async () => {
+    // Una canción a la vez; la que está por sonar pasa primero (urgent).
+    analyze(track, urgent = false) {
+      if (fresh(track.info)) return Promise.resolve(track.info);
+      const promise = track.studying ||= new Promise(done => this.waiting.push({ track, done }));
+      if (urgent) {
+        const i = this.waiting.findIndex(job => job.track === track);
+        if (i > 0) this.waiting.unshift(...this.waiting.splice(i, 1));
+      }
+      this.study();
+      return promise;
+    }
+
+    // Lo que ya venga con "bpm" o "camelot" manda sobre lo detectado.
+    async study() {
+      if (this.busy) return;
+      this.busy = true;
+      while (this.waiting.length) {
+        const { track, done } = this.waiting.shift();
+        const control = { track, cancelled: false, cancel() { this.cancelled = true; this.abort?.(); } };
         let info = null;
-        try {
-          const blob = track.blob || await (await fetch(track.url)).blob();
-          info = await analyzeBlob(blob);
-        } catch { /* formato que no se puede leer: se mezcla por volumen */ }
-        info ||= emptyInfo();
+        if (this.tracks.includes(track)) {
+          this.current = control;
+          try {
+            const blob = track.blob || await (await fetch(track.url)).blob();
+            info = await analyzeBlob(blob, control);
+          } catch { /* formato que no se puede leer: se mezcla por volumen */ }
+          this.current = null;
+        }
+        delete track.studying;
+        if (control.cancelled || !this.tracks.includes(track)) { done(null); continue; }
+        info ||= track.info || emptyInfo();
+        info.v = VERSION;
+        info.rev = REV;
         if (track.bpm) { info.bpm = track.bpm; if (!info.phases.length) info.phases = [info.cueIn]; }
         if (track.camelot) info.camelot = track.camelot;
         track.info = info;
-        if (this.tracks.includes(track)) {
-          this.options.onAnalyzed?.(track);
-          if (this.tracks.every(t => t.info?.v === VERSION)) this.arrange();
-          this.changed();
-        }
-        return info;
-      });
+        this.options.onAnalyzed?.(track);
+        if (this.tracks.every(t => fresh(t.info))) this.arrange();
+        this.changed();
+        done(info);
+        await new Promise(next => setTimeout(next, 30)); // un respiro para la pantalla
+      }
+      this.busy = false;
     }
 
     /** Ordena la sesión: cada canción seguida de la que mejor combina. Lo ya sonado no se mueve. */
@@ -496,7 +604,8 @@
           const ctx = new AudioContext();
           const limiter = new DynamicsCompressorNode(ctx, { threshold: -3, knee: 0, ratio: 20, attack: 0.003, release: 0.25 });
           this.analyser = new AnalyserNode(ctx, { fftSize: 512 });
-          limiter.connect(this.analyser).connect(ctx.destination);
+          // el limitador del navegador sube el volumen al compensar: se baja un poco después
+          limiter.connect(new GainNode(ctx, { gain: 0.8 })).connect(this.analyser).connect(ctx.destination);
           this.master = limiter;
           ctx.onstatechange = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
           this.ctx = ctx;
@@ -516,11 +625,12 @@
           low: filter('lowshelf', 200), mid: filter('peaking', 1000), high: filter('highshelf', 4000), hpf: filter('highpass', 10),
           dry: new GainNode(ctx), send: new GainNode(ctx, { gain: 0 }),
           delay: new DelayNode(ctx, { maxDelayTime: 2, delayTime: 0.35 }),
-          soft: filter('lowpass', 3500), feedback: new GainNode(ctx, { gain: 0.5 })
+          soft: filter('lowpass', 3500), feedback: new GainNode(ctx, { gain: 0.5 }),
+          fader: new GainNode(ctx, { gain: 0 })
         };
-        const { source, trim, low, mid, high, hpf, dry, send, delay, soft, feedback } = nodes;
-        source.connect(trim).connect(low).connect(mid).connect(high).connect(hpf).connect(dry).connect(this.master);
-        hpf.connect(send).connect(delay).connect(this.master);
+        const { source, trim, low, mid, high, hpf, dry, send, delay, soft, feedback, fader } = nodes;
+        source.connect(trim).connect(low).connect(mid).connect(high).connect(hpf).connect(dry).connect(fader).connect(this.master);
+        hpf.connect(send).connect(delay).connect(fader);
         delay.connect(soft).connect(feedback).connect(delay); // cola de eco que se va apagando
         return nodes;
       } catch { return null; }
@@ -538,14 +648,16 @@
     riser(seconds) {
       const ctx = this.ctx;
       if (ctx?.state !== 'running') return;
-      const buffer = new AudioBuffer({ length: Math.ceil(ctx.sampleRate * seconds), sampleRate: ctx.sampleRate });
+      const buffer = new AudioBuffer({ length: Math.ceil(ctx.sampleRate * (seconds + 0.06)), sampleRate: ctx.sampleRate });
       const data = buffer.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
       const source = new AudioBufferSourceNode(ctx, { buffer });
       const band = new BiquadFilterNode(ctx, { type: 'bandpass', frequency: 300, Q: 1.5 });
       const gain = new GainNode(ctx, { gain: 0.001 });
-      band.frequency.exponentialRampToValueAtTime(8000, ctx.currentTime + seconds);
-      gain.gain.exponentialRampToValueAtTime(0.14 * this.duck, ctx.currentTime + seconds);
+      const end = ctx.currentTime + seconds;
+      band.frequency.exponentialRampToValueAtTime(8000, end);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.002, 0.12 * this.duck), end);
+      gain.gain.linearRampToValueAtTime(0, end + 0.05); // se apaga sin chasquido
       source.connect(band).connect(gain).connect(this.master);
       source.onended = () => gain.disconnect();
       source.start();
@@ -562,10 +674,13 @@
     }
 
     /* ----- platos ----- */
-    volume(d, gain) {
-      // sin consola el volumen parejo solo puede bajar, no subir
+    // Con consola, el volumen va por un fader de audio (sin escalones); sin ella, por el elemento.
+    volume(d, gain, smooth = 0.012) {
       d.gain = gain;
-      d.media.volume = clamp(gain * this.duck * (d.nodes ? 1 : Math.min(1, this.trim(d))), 0, 1);
+      if (d.nodes) {
+        d.media.volume = 1;
+        d.nodes.fader.gain.setTargetAtTime(gain * this.duck, this.ctx.currentTime, smooth);
+      } else d.media.volume = clamp(gain * this.duck * Math.min(1, this.trim(d)), 0, 1); // solo puede bajar
     }
 
     trim(d) {
@@ -576,7 +691,7 @@
 
     setDuck(value) {
       this.duck = value;
-      for (const d of [this.deck, this.old]) if (d) this.volume(d, d.gain);
+      for (const d of [this.deck, this.old]) if (d) this.volume(d, d.gain, 0.08); // baja y sube suave
     }
 
     mount(track) {
@@ -588,7 +703,7 @@
       media.volume = 0;
       media.style.opacity = 0;
       const d = { media, track, side: this.deck?.side === 'A' ? 'B' : 'A', nodes: this.route(media), mixed: false, gain: 0, cue: 0 };
-      this.analyze(track);
+      this.analyze(track, true);
       media.onloadedmetadata = () => { if (d.cue > 0.5) media.currentTime = d.cue; };
       media.ontimeupdate = () => { if (d === this.deck) this.check(); };
       media.onplaying = () => { this.failures = 0; };
@@ -610,10 +725,20 @@
       if (!d) return;
       const media = d.media;
       media.ontimeupdate = media.onended = media.onerror = media.onplay = media.onpause = media.onplaying = media.onloadedmetadata = null;
-      media.pause();
-      if (d.nodes) Object.values(d.nodes).forEach(node => node.disconnect());
-      if (d.track.blob) URL.revokeObjectURL(media.src);
-      media.remove();
+      media.style.opacity = 0;
+      const free = () => {
+        media.pause();
+        if (d.nodes) Object.values(d.nodes).forEach(node => node.disconnect());
+        if (d.track.blob) URL.revokeObjectURL(media.src);
+        media.removeAttribute('src'); // suelta el decodificador y su memoria
+        media.load();
+        media.remove();
+      };
+      // si todavía se oye, se apaga en un instante para no cortar en seco (ni la cola del eco)
+      if (d.nodes && this.ctx.state === 'running' && !media.paused && d.gain > 0.01) {
+        d.nodes.fader.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12);
+        setTimeout(free, 600);
+      } else free();
     }
 
     endMix() {
@@ -630,17 +755,21 @@
       this.glide();
     }
 
-    // Tras la mezcla, la canción vuelve poco a poco a su velocidad original.
+    // Tras la mezcla vuelve a su velocidad original en pasos que no se notan (0,2 % cada medio segundo).
     glide() {
       clearInterval(this.glideTimer);
+      let hold = 4;
       this.glideTimer = setInterval(() => {
         const media = this.deck?.media;
-        if (!media || Math.abs(media.playbackRate - 1) < 0.003) {
-          if (media) media.playbackRate = 1;
+        if (!media) return clearInterval(this.glideTimer);
+        if (media.paused || this.old || hold-- > 0) return;
+        const off = media.playbackRate - 1;
+        if (Math.abs(off) <= 0.0021) {
+          if (off) media.playbackRate = 1;
           return clearInterval(this.glideTimer);
         }
-        if (!media.paused) media.playbackRate += (1 - media.playbackRate) * 0.04;
-      }, 250);
+        media.playbackRate -= Math.sign(off) * 0.002;
+      }, 500);
     }
 
     discard() {
@@ -648,6 +777,7 @@
       clearTimeout(this.pending.timer);
       this.drop(this.pending.deck);
       this.pending = null;
+      if (this.deck) this.deck.mixed = false; // la mezcla automática vuelve a quedar armada
     }
 
     stop() {
@@ -679,11 +809,13 @@
       return true;
     }
 
-    // Cuántos segundos dura una mezcla de tantos golpes.
+    // Cuántos segundos dura una mezcla; si no cabe, se parte a la mitad para no salir del compás.
     mixSeconds(d, choice) {
-      const step = beatLength(d.track.info);
-      const length = step ? choice.beats * step / d.media.playbackRate : choice.seconds;
-      return Math.min(length, (d.media.duration || 30) / 3);
+      const step = beatLength(d.track.info), most = (d.media.duration || 30) / 3;
+      if (!step) return Math.min(choice.seconds, most);
+      let { beats } = choice;
+      while (beats > 4 && beats * step / d.media.playbackRate > most) beats /= 2;
+      return Math.min(beats * step / d.media.playbackRate, most);
     }
 
     /** Segundo de la canción en que arranca la siguiente mezcla: siempre al empezar una frase. */
@@ -758,6 +890,10 @@
       if (this.kind === 'corte') this.riser(seconds * envelope('corte', 0).swap);
       if (this.kind === 'freno') this.old.media.preservesPitch = false;
       let elapsed = 0, last = performance.now();
+      const tight = lock.locked && OVERLAP.includes(this.kind) && steady(this.old.track.info) && steady(this.deck.track.info);
+      this.drift = null;
+      this.fixing = false;
+      this.aligned = 0;
       this.mixTimer = setInterval(() => {
         const now = performance.now(), passed = (now - last) / 1000;
         last = now;
@@ -772,18 +908,25 @@
         this.console(old, mix.out);
         if (mix.brake < 1) old.media.playbackRate = Math.max(0.1, rate * mix.brake);
         deck.media.style.opacity = k;
-        if (lock.locked && ['larga', 'bajos', 'filtro'].includes(this.kind) && k > 0.05 && k < 0.7) this.align(lock.rate);
+        if (tight && k > 0.05 && k < 0.7) this.align(lock.rate);
         if (k >= 1 || old.media.ended && k > mix.swap) { this.endMix(); this.changed(); }
       }, 40);
     }
 
-    // Corrige unas milésimas la velocidad para que los golpes caigan juntos.
+    // Junta los golpes sin "elástico": mide cada 200 ms, promedia y solo corrige si se nota.
     align(speed) {
+      const now = performance.now();
+      if (now - this.aligned < 200) return;
+      this.aligned = now;
       const { deck, old } = this, a = old.track.info, b = deck.track.info;
       const position = (d, info) => (d.media.currentTime - beatNear(info, d.media.currentTime)) / beatLength(info);
       let error = position(deck, b) - position(old, a);
       error -= Math.round(error);
-      deck.media.playbackRate = speed * (1 - clamp(error * 0.08, -0.02, 0.02));
+      this.drift = this.drift === null ? error : this.drift * 0.7 + error * 0.3;
+      // zona muerta con histéresis: empieza a corregir en 0,035 golpes y suelta en 0,012
+      this.fixing = Math.abs(this.drift) > (this.fixing ? 0.012 : 0.035);
+      const rate = this.fixing ? speed * (1 - clamp(this.drift * 0.08, -0.015, 0.015)) : speed;
+      if (Math.abs(deck.media.playbackRate - rate) > 0.0015) deck.media.playbackRate = rate;
     }
 
     /* ----- mandos ----- */
@@ -844,12 +987,15 @@
     async mixNow() {
       const deck = this.deck;
       if (!deck || deck.media.paused) return this.toggle();
-      if (this.old) return;
+      if (this.old || this.pending?.forced) return; // ya está en camino
       await this.wake();
+      if (this.deck !== deck || this.old || this.pending?.forced) return;
       if (!this.pending && !this.prepare(this.pick())) return this.options.onError?.('No hay otra canción para mezclar.');
       this.trail.push(deck.track.id);
       deck.mixed = true;
       const next = this.pending, info = deck.track.info;
+      next.forced = true;
+      this.changed();
       const launch = () => {
         if (next !== this.pending) return;
         clearTimeout(next.timer);
@@ -867,7 +1013,7 @@
     }
 
     pause() {
-      if (this.pending) { clearTimeout(this.pending.timer); this.pending.timer = null; if (this.deck) this.deck.mixed = false; }
+      if (this.pending) { clearTimeout(this.pending.timer); this.pending.timer = null; this.pending.forced = false; if (this.deck) this.deck.mixed = false; }
       this.deck?.media.pause();
       this.old?.media.pause();
     }
@@ -883,9 +1029,22 @@
     }
 
     setMode(mode) {
-      if (!MODES[mode]) return;
+      if (!MODES[mode] || mode === this.mode) return;
+      const forced = this.pending?.forced;
       this.mode = mode;
-      this.discard();
+      this.discard(); // lo que suena no se toca; solo se vuelve a preparar la siguiente
+      if (forced) this.mixNow();
+      this.changed();
+    }
+
+    /** Al volver a la app: despierta el audio y repone volúmenes y platos. */
+    async refresh() {
+      if (this.playing()) {
+        await this.wake();
+        if (this.old?.media.paused && !this.old.media.ended) this.old.media.play().catch(() => {});
+        if (this.deck) this.check();
+      }
+      for (const d of [this.deck, this.old]) if (d) this.volume(d, d.gain);
       this.changed();
     }
 
@@ -904,5 +1063,5 @@
     changed() { this.options.onChange?.(); }
   }
 
-  return { VERSION, MODES, KINDS, Engine, analyzeSamples, analyzeBlob, detectKey, loudness, harmony, lockTempo, plan, envelope, cost, beatLength, beatNear, gridNear };
+  return { VERSION, REV, MODES, KINDS, Engine, analyzeSamples, analyzeBlob, detectKey, loudness, harmony, lockTempo, plan, envelope, cost, steady, beatLength, beatNear, gridNear };
 });

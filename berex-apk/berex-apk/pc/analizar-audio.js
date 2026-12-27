@@ -63,7 +63,8 @@ function update() {
   return running ||= (async () => {
     for (const name of songs()) {
       const mark = stamp(name);
-      if (cache[name]?.mark === mark && cache[name].info?.v === AutoDj.VERSION) continue;
+      const known = cache[name]?.info;
+      if (cache[name]?.mark === mark && known?.v === AutoDj.VERSION && known.rev === AutoDj.REV) continue;
       const { info, error } = await analyze(name);
       if (error) { console.warn(`  ${name}: ${error}`); continue; } // el motor mezclará sin datos
       cache[name] = { mark, info };

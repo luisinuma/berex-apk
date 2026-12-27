@@ -16,11 +16,13 @@ window.DJ = (() => {
   let duck = 1, low = 1; // baja la música con la voz y con los spots
   let speaking = 0;      // número del anuncio en curso
   let speakTimer = null;
+  let speakUntil = 0;    // tope del anuncio, por si el celular congela el temporizador
   const applyVolume = () => engine.setDuck(duck * low);
 
   let after = null;     // qué hacer cuando termine de hablar
   function quiet() {
     clearTimeout(speakTimer);
+    speakUntil = 0;
     duck = 1;
     applyVolume();
     const next = after;
@@ -46,7 +48,9 @@ window.DJ = (() => {
     const id = speaking;
     duck = 0.25; // la música baja mientras habla
     applyVolume();
-    speakTimer = setTimeout(quiet, Math.min(30000, 4000 + text.length * 100)); // por si no avisa al terminar
+    const limit = Math.min(30000, 4000 + text.length * 100);
+    speakUntil = Date.now() + limit;
+    speakTimer = setTimeout(quiet, limit); // por si no avisa al terminar
     if (window.Android?.speak) return window.Android.speak(text, id);
     if (!window.speechSynthesis) { quiet(); return voiceFailed(); }
     const speech = new SpeechSynthesisUtterance(text);
@@ -206,6 +210,7 @@ window.DJ = (() => {
     let bar = 0;
     if (old) { text = `${AutoDj.KINDS[kind]} · ${Math.round(progress * 100)} %`; bar = progress; }
     else if (deck?.media.paused) text = 'En pausa';
+    else if (engine.pending?.forced) text = 'Entra en el próximo compás…';
     else if (deck) {
       const left = at - deck.media.currentTime;
       text = Number.isFinite(at) && left > 0 ? `${match ? AutoDj.KINDS[match.kind] : 'Mezcla'} en ${clock(left)}` : 'Sonando';
@@ -215,6 +220,7 @@ window.DJ = (() => {
     $('#djBar').style.width = `${bar * 100}%`;
     $('#djFader').style.left = !deck ? '50%' : `${(deck.side === 'B' ? (old ? progress : 1) : (old ? 1 - progress : 0)) * 100}%`;
     $('#djConsole').classList.toggle('mixing', !!old);
+    $('#djMixNow').disabled = !!old || !!engine.pending?.forced;
     const key = $('#djKey'), lock = $('#djLock');
     key.textContent = !match || !match.from || !match.to ? 'Clave: —' : `${match.from} → ${match.to} · ${match.name}`;
     key.className = 'chip' + (match?.from && match.to ? (match.ok ? ' good' : ' bad') : '');
@@ -283,6 +289,15 @@ window.DJ = (() => {
   $('#djRepeat').onclick = () => { engine.repeat = !engine.repeat; store.set('berex.dj.repeat', engine.repeat); paint(); };
   for (const button of $$('#djModes button')) button.onclick = () => { engine.setMode(button.dataset.mode); store.set('berex.dj.mode', engine.mode); paint(); };
   $('#djSeek').oninput = e => engine.seek(e.target.value / 1000);
+
+  // Al volver a la app se repinta la mesa y se retoma el audio sin perder el plato.
+  const comeBack = () => {
+    if (document.hidden) return;
+    if (speakUntil && Date.now() > speakUntil) quiet();
+    engine.refresh().then(render);
+  };
+  document.addEventListener('visibilitychange', comeBack);
+  window.addEventListener('focus', comeBack);
 
   render();
   inStore('readonly', s => s.getAll()).then(saved => {

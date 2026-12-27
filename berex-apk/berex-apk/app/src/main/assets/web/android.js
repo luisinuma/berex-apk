@@ -36,6 +36,9 @@
   const report = () => {
     clearTimeout(timer);
     timer = setTimeout(() => {
+      // los platos del DJ ya retirados se olvidan, para no llenar la memoria
+      for (const m of known) if (!m.isConnected && !m.getAttribute('src') && !m.srcObject) known.delete(m);
+      resume = resume.filter(m => known.has(m));
       const on = playingNow();
       const video = document.getElementById('player');
       const mixer = on.some(inMixer);
