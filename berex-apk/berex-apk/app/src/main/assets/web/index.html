@@ -65,8 +65,7 @@
     <button data-go="more" data-icon="help"><span>Cómo empezar</span></button>
     <button data-go="downloads" data-icon="download"><span>Descargas</span></button>
     <button data-go="vault" data-icon="lock"><span>Bóveda / Historial</span></button>
-    <button id="checkUpdate" type="button" data-icon="download" hidden><span>Buscar actualización</span></button>
-    <button id="testNotice" type="button" data-icon="bell" hidden><span>Probar notificación</span></button>
+    <button id="checkUpdate" type="button" data-icon="download" hidden><span>Actualizar app</span></button>
     <button id="phoneBtn" data-icon="phone"><span>Abrir en mi celular</span></button>
     <button id="timerBtn" data-icon="timer"><span>Temporizador</span></button>
     <button id="themeBtn" data-icon="theme"><span>Cambiar tema</span></button>
@@ -206,11 +205,24 @@
         <button id="tabManual" type="button" data-icon="sliders"><span>Mi mix (manual)</span></button>
       </div>
       <div id="djAuto">
-      <div class="card dj">
-        <div id="djStage" class="stage"><div class="disc" aria-hidden="true"></div></div>
+      <div id="djConsole" class="card dj console">
+        <div id="djStage" class="stage"></div>
+        <div class="plates">
+            <div id="plateA" class="plate a">
+              <div class="platter"><div class="record"><span>A</span></div><i class="arm"></i></div>
+              <strong>Plato A</strong><small>libre</small>
+            </div>
+            <div id="plateB" class="plate b">
+              <div class="platter"><div class="record"><span>B</span></div><i class="arm"></i></div>
+              <strong>Plato B</strong><small>libre</small>
+            </div>
+        </div>
+        <div class="fader" aria-hidden="true"><b>A</b><div><i id="djFader"></i></div><b>B</b></div>
+        <div id="djBeats" class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+        <p id="djMixStatus" class="mix-status"></p>
         <h2 id="djTitle">Auto DJ</h2>
+        <div class="seek"><input id="djSeek" type="range" min="0" max="1000" value="0" aria-label="Avance de la canción"><i id="djMark" title="Aquí empieza la mezcla" hidden></i></div>
         <p id="djTime" class="muted"></p>
-        <input id="djSeek" type="range" min="0" max="1000" value="0" aria-label="Avance de la canción">
         <div class="controls">
           <button id="djShuffle" type="button" class="btn ghost" aria-label="Aleatorio" data-icon="shuffle"></button>
           <button id="djPrev" type="button" class="btn ghost" aria-label="Anterior" data-icon="prev"></button>
@@ -218,6 +230,31 @@
           <button id="djNext" type="button" class="btn ghost" aria-label="Siguiente" data-icon="next"></button>
           <button id="djRepeat" type="button" class="btn ghost" aria-label="Repetir" data-icon="repeat"></button>
         </div>
+        <button id="djMixNow" type="button" class="btn mix-now" data-icon="sliders"><span>Mezclar ya</span></button>
+      </div>
+      <div class="card dj">
+        <label class="check"><input id="djAuto2" type="checkbox"> Mezcla automática como DJ</label>
+        <div id="djAutoOptions">
+          <label for="djSpan">Cada canción suena</label>
+          <select id="djSpan">
+            <option value="60">1 minuto</option>
+            <option value="90">1 minuto y medio</option>
+            <option value="120">2 minutos</option>
+            <option value="180">3 minutos</option>
+            <option value="0">Completa</option>
+          </select>
+          <label for="djKind">Tipo de mezcla</label>
+          <select id="djKind">
+            <option value="auto">Variada (las va alternando)</option>
+            <option value="bajos">Cambio de bajos</option>
+            <option value="filtro">Barrido de filtro</option>
+            <option value="eco">Salida con eco</option>
+          </select>
+          <label class="check"><input id="djSmart" type="checkbox"> Elegir la siguiente por su ritmo</label>
+        </div>
+        <label id="djManualMix">Mezcla entre canciones: <output id="djMixText"></output>
+          <input id="djMix" type="range" min="0" max="12" step="1">
+        </label>
         <label class="check"><input id="djAnnounce" type="checkbox"> Locutor DJ: presenta cada canción</label>
         <details id="djVoice">
           <summary>Mis frases del locutor</summary>
@@ -241,9 +278,6 @@
           <textarea id="djGreetings" rows="4" maxlength="1000"></textarea>
           <button id="djStationTry" type="button" class="btn ghost block">Escuchar cómo suena</button>
         </details>
-        <label>Mezcla entre canciones: <output id="djMixText"></output>
-          <input id="djMix" type="range" min="0" max="12" step="1">
-        </label>
       </div>
       <div class="card phone-only" hidden>
           <h3>Spots con efecto de voz</h3>
@@ -568,6 +602,7 @@
   <script src="effects.js" defer></script>
   <script src="tracks.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="automix.js" defer></script>
   <script src="dj.js" defer></script>
   <script src="mixer.js" defer></script>
   <script src="fx.js" defer></script>

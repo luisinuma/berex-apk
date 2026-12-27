@@ -1,5 +1,6 @@
 package com.berex.tube;
 
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -55,10 +56,15 @@ final class Updates {
         }
     }
 
-    private static final long EVERY = 60 * 60 * 1000L;
+    private static final long EVERY = 15 * 60 * 1000L; // lo mínimo que permite Android
+    static final String CHECK = "com.berex.tube.CHECK_UPDATE";
 
-    /** Android revisa cada hora aunque la app esté cerrada (puede retrasarlo para ahorrar batería). */
+    /**
+     * Revisar con la app cerrada, cada 15 minutos (Android puede retrasarlo para ahorrar batería).
+     * Van dos relojes: la tarea periódica y una alarma que sí despierta con el celular en reposo.
+     */
     static void schedule(Context context) {
+        wakeLater(context);
         JobScheduler jobs = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
         if (jobs == null) return;
         JobInfo pending = jobs.getPendingJob(JOB);
@@ -68,6 +74,14 @@ final class Updates {
                 .setPeriodic(EVERY)
                 .setPersisted(true)
                 .build());
+    }
+
+    static void wakeLater(Context context) {
+        AlarmManager alarms = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (alarms == null) return;
+        PendingIntent check = PendingIntent.getBroadcast(context, JOB + 2,
+                new Intent(context, AlarmReceiver.class).setAction(CHECK), PendingIntent.FLAG_IMMUTABLE);
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + EVERY, check);
     }
 
     static void notifyIfNew(Context context) { announce(context, latest()); }
@@ -90,12 +104,6 @@ final class Updates {
         android.media.Ringtone tone = android.media.RingtoneManager.getRingtone(context,
                 android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION));
         if (tone != null) tone.play();
-    }
-
-    /** Aviso de prueba, con el mismo sonido que el de versión nueva. false si el celular lo tiene bloqueado. */
-    static boolean test(Context context) {
-        PendingIntent open = PendingIntent.getActivity(context, JOB + 1, new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        return post(context, JOB + 1, "Prueba de aviso", "Así llegará cuando haya una nueva versión.", open);
     }
 
     private static boolean post(Context context, int id, String title, String text, PendingIntent tap) {

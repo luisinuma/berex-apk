@@ -127,24 +127,75 @@
     render();
   }
 
+  /* ---------- cada emisora y cada icono, una sola vez ---------- */
+  // "Radio Oxígeno 102.1 FM" y "Oxigeno" son la misma emisora.
+  function sameName(name) {
+    const full = plain(name).replace(/[^a-z0-9]+/g, ' ').trim();
+    const short = plain(name).replace(/\b\d{2,3}[.,]\d{1,2}\b/g, ' ').replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\b(radio|emisora|fm|am|en vivo|online|on line|peru|lima)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^la (?=\S{3})/, '');
+    return short.length > 1 ? short : full;
+  }
+  const sameLink = url => String(url || '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[/;]+$/, '');
+  // Las redes sociales dan el mismo icono para todas: no sirven como logo.
+  const SHARED = /(^|\.)(facebook|fb|instagram|twitter|x|youtube|youtu|tiktok|whatsapp|wa|google)\.(com|be|me|pe|com\.pe)$/;
+  function ownPage(address) {
+    try { return SHARED.test(new URL(address).hostname) ? '' : address; } catch { return ''; }
+  }
+
+  function unique(list) {
+    const names = new Map(), links = new Map(), icons = new Set(), result = [];
+    for (const one of list) {
+      const name = sameName(one.name), url = sameLink(one.url);
+      const kept = names.get(name) || (url && links.get(url));
+      if (kept) { // repetida: solo se aprovecha lo que a la primera le falte
+        if (!kept.logo && one.logo && !icons.has(sameLink(one.logo))) { kept.logo = one.logo; icons.add(sameLink(one.logo)); }
+        if (!kept.region) kept.region = one.region;
+        if (kept.page && !kept.url && one.url && ['', kept.region].includes(one.region)) kept.alt = one.url;
+        continue;
+      }
+      const station = { ...one };
+      names.set(name, station);
+      if (url) links.set(url, station);
+      result.push(station);
+    }
+    // Un mismo logo (o una misma página de donde sacarlo) solo se usa en la primera.
+    icons.clear();
+    const pages = new Set();
+    for (const station of result) {
+      const icon = sameLink(station.logo), page = ownPage(station.art || station.page || station.home || ''), at = sameLink(page);
+      if (icon && icons.has(icon)) station.logo = '';
+      else if (icon) icons.add(icon);
+      station.picture = at && !pages.has(at) ? page : '';
+      if (at) pages.add(at);
+    }
+    return result;
+  }
+
+  // las que no responden van detrás, para que entre dos repetidas quede la que sí suena
+  const everything = () => unique([...mine, ...local, ...[...stations].sort((a, b) => dead.has(a.id) - dead.has(b.id))]);
+
   function logo(station) {
-    // sin imagen: ficha de color propia de cada emisora
-    const short = station.name.replace(/^(la\s+)?radio\s+/i, '');
-    const box = el('span', { className: 'radio-logo' }, el('b', { textContent: short.slice(0, 2).toUpperCase() }), el('small', { textContent: 'RADIO' }));
+    // sin imagen: ficha de color propia de cada emisora, con sus iniciales y su frecuencia
+    const words = station.name.replace(/^(la\s+)?radio\s+/i, '').replace(/\b\d{2,3}[.,]\d{1,2}\b|\b(fm|am|de|del|la|el)\b/gi, ' ')
+      .split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const initials = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || station.name).slice(0, 2)).toUpperCase();
+    const dial = station.name.match(/\b\d{2,3}[.,]\d{1,2}\b/)?.[0];
+    const box = el('span', { className: 'radio-logo' }, el('b', { textContent: initials }), el('small', { textContent: dial || 'RADIO' }));
     box.style.setProperty('--hue', [...station.name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7));
     // primero la imagen directa; si no abre, la app la busca (también en la página de la emisora)
-    const home = station.art || station.page || station.home || '';
-    const search = station.logo || home ? `/api/logo?u=${encodeURIComponent(station.logo)}&page=${encodeURIComponent(home)}` : '';
+    const page = station.picture ?? ownPage(station.art || station.page || station.home || '');
+    const search = station.logo || page ? `/api/logo?u=${encodeURIComponent(station.logo)}&page=${encodeURIComponent(page)}` : '';
     if (search) box.append(el('img', {
       src: station.logo || search, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
-      onerror: e => { if (e.target.getAttribute('src') === station.logo && station.logo) e.target.src = search; else e.target.remove(); }
+      onerror: e => { if (e.target.getAttribute('src') === station.logo && station.logo) e.target.src = search; else e.target.remove(); },
+      onload: e => { if (e.target.naturalWidth < 16) e.target.remove(); } // imagen vacía: queda la ficha
     }));
     return box;
   }
 
   function visible() {
     const words = plain($('#radioSearch').value).trim();
-    const pool = filter === 'fav' ? favorites : [...mine, ...local, ...stations];
+    const pool = filter === 'fav' ? unique(favorites) : everything();
     return pool.filter(s => (filter === 'all' || filter === 'fav' || s.region === (filter === 'other' ? '' : filter))
       && (!words || plain(`${s.name} ${s.state}`).includes(words)))
       .sort((a, b) => dead.has(a.id) - dead.has(b.id)); // las que no responden, al final
@@ -191,7 +242,7 @@
   async function connect() {
     const station = current;
     // las favoritas se guardan sin dirección fija: vale la última encontrada
-    let url = station.page ? found[station.id] : station.url;
+    let url = station.page ? found[station.id] || station.alt : station.url;
     clearTimeout(watchdog);
     proxied = false;
     audio.removeAttribute('src');
@@ -220,11 +271,12 @@
     if (!current || !audio.getAttribute('src')) return;
     if (!proxied) { // segundo intento: la app abre la señal como un reproductor de radio
       proxied = true;
-      const url = current.page ? found[current.id] : current.url;
+      const url = current.page ? found[current.id] || current.alt : current.url;
       return start('/api/radio?url=' + encodeURIComponent(url));
     }
     audio.removeAttribute('src');
     audio.load();
+    if (current.alt && !found[current.id]) { current.alt = ''; return connect(); } // queda buscar en su página
     if (mark(current.id, false)) render();
     if (!current.page) return state('Esta emisora no está transmitiendo. Prueba otra.');
     delete found[current.id]; // la próxima vez se vuelve a buscar
@@ -395,7 +447,7 @@
     find(query) {
       const words = plain(query).split(/\s+/).filter(w => w && !/^(radio|emisora|la|el|de|del|en|fm|pon)$/.test(w));
       if (!words.length) return '';
-      const all = [...favorites, ...mine, ...local, ...stations];
+      const all = [...favorites, ...everything()];
       const has = text => words.every(w => plain(text).includes(w));
       const station = all.find(s => has(s.name)) || all.find(s => has(`${s.name} ${s.state}`));
       if (station) play(station);

@@ -175,11 +175,6 @@ summary .ic { display: inline-block; vertical-align: -4px; margin-right: 8px; co
 .dj label { margin-top: 14px; }
 .stage { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #0b0f1a; }
 .stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.disc { position: absolute; inset: 0; margin: auto; height: 80%; aspect-ratio: 1; border-radius: 50%;
-  background: radial-gradient(circle, var(--yellow) 0 14%, #111 15% 22%, transparent 23%),
-    conic-gradient(#222, #555, #222, #111, #222, #555, #222); }
-.stage.video .disc { display: none; }
-.stage.spin .disc { animation: fxSpin 3s linear infinite; }
 .filebtn { display: block; text-align: center; cursor: pointer; margin: 0; }
 .track { display: flex; align-items: center; gap: 8px; }
 .track .name { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; overflow-wrap: anywhere; font-weight: 600; }
@@ -439,3 +434,49 @@ dialog.car[open] { position: fixed; inset: 0; width: 100%; height: 100%; max-wid
 body.has-update #status { display: none; }
 @keyframes update-in { from { transform: translateX(110%); } }
 @media (prefers-reduced-motion: reduce) { #updateBox { animation: none; } }
+
+/* ---------- Auto DJ: consola de dos platos, siempre oscura ---------- */
+.console { --a: #e9b64a; --b: #27c4c9; color: #eef3f8; background: radial-gradient(120% 70% at 50% 0, #1d2638, #0b0e15 75%); border-color: #29334a; }
+.console .stage { margin-bottom: 12px; }
+.console .stage:not(.video) { display: none; }
+.console h2 { margin: 4px 0 2px; font-size: 1.05rem; overflow-wrap: anywhere; }
+.console .muted { color: #8c9aab; margin: 0; }
+.plates { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.plate { --deck: var(--a); min-width: 0; display: grid; justify-items: center; gap: 2px; opacity: .55; transition: opacity .3s; }
+.plate.b { --deck: var(--b); }
+.plate.loaded { opacity: 1; }
+.platter { position: relative; width: 100%; max-width: 190px; aspect-ratio: 1; margin-bottom: 4px; }
+.record { position: absolute; inset: 4%; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(from 20deg, transparent, #ffffff1f 40deg, transparent 90deg, transparent 180deg, #ffffff14 220deg, transparent 270deg),
+    repeating-radial-gradient(circle, #15181f 0 2px, #07080b 2px 4px);
+  box-shadow: 0 0 0 3px #2a3244, 0 10px 22px #000a; }
+.record span { display: grid; place-items: center; width: 38%; aspect-ratio: 1; border-radius: 50%; font-weight: 800; font-size: 1.3rem; color: #10141b;
+  background: radial-gradient(circle, #0b0e15 0 9%, var(--deck) 11%); }
+.plate.live .record { box-shadow: 0 0 0 3px var(--deck), 0 0 26px color-mix(in srgb, var(--deck) 55%, transparent); }
+.plate.spin .record { animation: fxSpin 1.8s linear infinite; }
+.arm { position: absolute; top: 0; right: 4%; width: 5px; height: 52%; border-radius: 3px; background: linear-gradient(#e8edf4, #7d8798);
+  transform-origin: 50% 4px; transform: rotate(-8deg); transition: transform .5s; box-shadow: 0 3px 6px #0008; }
+.arm::before { content: ""; position: absolute; top: -5px; left: -5px; width: 15px; height: 15px; border-radius: 50%; background: #aab4c4; }
+.arm::after { content: ""; position: absolute; bottom: -6px; left: -3px; width: 11px; height: 16px; border-radius: 3px; background: var(--deck); }
+.plate.spin .arm { transform: rotate(27deg); }
+.plate strong { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .8rem; }
+.plate small { color: var(--deck); font-size: .72rem; font-variant-numeric: tabular-nums; }
+.fader { display: flex; align-items: center; gap: 10px; margin: 12px 4px 8px; font-size: .75rem; }
+.fader b:first-child { color: var(--a); } .fader b:last-child { color: var(--b); }
+.fader > div { position: relative; flex: 1; height: 6px; margin: 0 10px; border-radius: 3px; background: linear-gradient(90deg, var(--a), #2a3244 40% 60%, var(--b)); }
+.fader i { position: absolute; top: 50%; left: 50%; width: 18px; height: 26px; margin: -13px 0 0 -9px; border-radius: 4px; transition: left .08s linear;
+  background: linear-gradient(90deg, #dfe5ee 0 45%, #333c4d 45% 55%, #dfe5ee 55%); box-shadow: 0 2px 6px #000c; }
+.beats { display: flex; justify-content: center; gap: 8px; }
+.beats i { width: 22px; height: 6px; border-radius: 3px; background: #2a3244; }
+.beats i.on { background: var(--teal, #27c4c9); box-shadow: 0 0 8px var(--teal, #27c4c9); }
+.beats i:first-child.on { background: var(--a); box-shadow: 0 0 8px var(--a); }
+.mix-status { margin: 8px 0; font-size: .82rem; font-weight: 700; color: #9fb0c5; font-variant-numeric: tabular-nums; }
+.console.mixing .mix-status { color: var(--a); }
+.seek { position: relative; }
+.seek i { position: absolute; top: 50%; width: 3px; height: 16px; margin-top: -8px; border-radius: 2px; background: var(--a); pointer-events: none; }
+.console .controls .btn:not(.primary) { color: #eef3f8; border-color: #33405a; background: #151b27; }
+.console .controls .btn.on { color: #27c4c9; border-color: #27c4c9; }
+.console .mix-now { width: 100%; margin-top: 4px; background: linear-gradient(90deg, var(--a), var(--b)); color: #0b0e15; border: 0; font-weight: 800; }
+#djAutoOptions select { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.track .name em { margin-left: auto; font-style: normal; font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .plate.spin .record { animation: none; } }

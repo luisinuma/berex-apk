@@ -1,5 +1,7 @@
 package com.berex.tube;
 
+import android.content.SharedPreferences;
+import android.os.PowerManager;
 import android.Manifest;
 import android.app.Activity;
 import android.app.PictureInPictureParams;
@@ -135,6 +137,21 @@ public class MainActivity extends Activity {
         Updates.schedule(this);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, ASK_NOTIFY);
+        } else {
+            askAlwaysAwake();
+        }
+    }
+
+    /** Una sola vez: sin ahorro de batería para esta app, el aviso llega a tiempo con la app cerrada. */
+    private void askAlwaysAwake() {
+        PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+        SharedPreferences saved = getSharedPreferences("updates", MODE_PRIVATE);
+        if (power == null || power.isIgnoringBatteryOptimizations(getPackageName()) || saved.getBoolean("askedBattery", false)) return;
+        saved.edit().putBoolean("askedBattery", true).apply();
+        try {
+            startActivity(new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", Uri.parse("package:" + getPackageName())));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "Quita el ahorro de batería a BEREX TUBE para recibir los avisos a tiempo.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -509,19 +526,6 @@ public class MainActivity extends Activity {
                 if (!notified && latest > installed) Updates.chime(MainActivity.this);
                 runOnUiThread(() -> web.evaluateJavascript("window.berexUpdate && berexUpdate(" + latest + "," + installed + ")", null));
             }).start();
-        }
-
-        @JavascriptInterface public void testNotice() {
-            runOnUiThread(() -> {
-                web.evaluateJavascript("window.berexUpdatePreview && berexUpdatePreview()", null);
-                if (Updates.test(MainActivity.this)) return;
-                Updates.chime(MainActivity.this);
-                Toast.makeText(MainActivity.this, "Activa las notificaciones de BEREX TUBE y vuelve a probar.", Toast.LENGTH_LONG).show();
-                Intent settings = Build.VERSION.SDK_INT >= 26
-                        ? new Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", getPackageName())
-                        : new Intent("android.settings.APPLICATION_DETAILS_SETTINGS", Uri.parse("package:" + getPackageName()));
-                startActivity(settings);
-            });
         }
 
         @JavascriptInterface public void downloadUpdate() {
