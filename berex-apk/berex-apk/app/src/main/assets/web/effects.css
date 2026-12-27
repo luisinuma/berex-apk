@@ -1,14 +1,11 @@
-/* 01 · Logo líquido (pantalla de inicio) */
+/* 01 · Cohete (pantalla de inicio) */
 .splash { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; background: #000; color: #fff; transition: opacity .2s; pointer-events: none; animation: fxSplashOut .2s 2s forwards; }
+  gap: 10px; background: #000; color: #fff; transition: opacity .2s; pointer-events: none; animation: fxSplashOut .2s 5s forwards; }
 .splash.out { opacity: 0; }
-.splash svg { width: 130px; height: 130px; }
+.splash img { height: min(52vh, 380px); }
+.splash.ready img { transform: translateY(-110vh); transition: transform .6s ease-in; }
 .splash strong { font-size: 2.6rem; font-variant-numeric: tabular-nums; }
 .splash span { opacity: .8; }
-.splash .wave { animation: fxWave 1.1s linear infinite; }
-.splash .tick { opacity: 0; }
-.splash.ready .tick { opacity: 1; }
-@keyframes fxWave { to { transform: translateX(-100px); } }
 @keyframes fxSplashOut { to { opacity: 0; visibility: hidden; } }
 
 /* 05 · Esqueleto (mientras analiza) */

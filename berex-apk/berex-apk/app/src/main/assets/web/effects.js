@@ -90,7 +90,7 @@ const FX = (() => {
     text.textContent = `Paso ${current} de 4 · ${['Preparar', 'Descargar', 'Procesar', 'Listo'][current - 1]}`;
   }
 
-  /** Logo líquido al abrir la app: una vez por sesión y sin bloquear toques. */
+  /** Cohete al abrir la app: una vez por apertura y sin bloquear toques. */
   function splash() {
     const node = document.getElementById('splash');
     if (!node) return;
@@ -99,22 +99,18 @@ const FX = (() => {
       seen = sessionStorage.getItem('berex.splash') === '1';
       sessionStorage.setItem('berex.splash', '1');
     } catch { /* almacenamiento bloqueado */ }
-    if (seen || matchMedia('(prefers-reduced-motion: reduce)').matches) return node.remove();
-    const remove = () => { node.classList.add('out'); setTimeout(() => node.remove(), 200); };
-    const liquid = node.querySelector('.level');
+    if (seen) return node.remove();
     const counter = node.querySelector('strong');
     let percent = 0;
     const timer = setInterval(() => {
-      percent = Math.min(100, percent + 10);
-      liquid.setAttribute('transform', `translate(0 ${100 - percent * 1.1})`);
+      percent = Math.min(100, percent + 5);
       counter.textContent = percent + ' %';
-      if (percent === 100) {
-        clearInterval(timer);
-        node.classList.add('ready');
-        node.querySelector('span').textContent = 'Todo listo';
-        setTimeout(remove, 200);
-      }
-    }, 40);
+      if (percent < 100) return;
+      clearInterval(timer);
+      node.classList.add('ready'); // despega
+      node.querySelector('span').textContent = 'Todo listo';
+      setTimeout(() => { node.classList.add('out'); setTimeout(() => node.remove(), 200); }, 600);
+    }, 90);
   }
 
   return { splash, row, update };
