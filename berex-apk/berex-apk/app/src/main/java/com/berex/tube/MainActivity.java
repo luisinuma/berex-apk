@@ -504,14 +504,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void checkUpdate() {
             new Thread(() -> {
                 int latest = Updates.latest(), installed = Updates.installed(MainActivity.this);
-                Updates.announce(MainActivity.this, latest); // al abrir la app, el aviso suena en el momento
+                // al abrir la app suena en el momento: con la notificación o, si ya salió, solo el tono
+                boolean notified = Updates.announce(MainActivity.this, latest);
+                if (!notified && latest > installed) Updates.chime(MainActivity.this);
                 runOnUiThread(() -> web.evaluateJavascript("window.berexUpdate && berexUpdate(" + latest + "," + installed + ")", null));
             }).start();
         }
 
         @JavascriptInterface public void testNotice() {
             runOnUiThread(() -> {
+                web.evaluateJavascript("window.berexUpdatePreview && berexUpdatePreview()", null);
                 if (Updates.test(MainActivity.this)) return;
+                Updates.chime(MainActivity.this);
                 Toast.makeText(MainActivity.this, "Activa las notificaciones de BEREX TUBE y vuelve a probar.", Toast.LENGTH_LONG).show();
                 Intent settings = Build.VERSION.SDK_INT >= 26
                         ? new Intent("android.settings.APP_NOTIFICATION_SETTINGS").putExtra("android.provider.extra.APP_PACKAGE", getPackageName())

@@ -34,8 +34,19 @@
     <img class="logo" src="icon-192.png" alt="" width="34" height="34">
     <h1><span>BEREX <b>TUBE</b><small>SnapFlow Pro</small></span></h1>
     <span id="status" class="pill">Conectando…</span>
+    <button id="updateDot" class="icon-btn" type="button" aria-label="Hay una nueva versión" data-icon="download" hidden></button>
     <button id="themeQuick" class="icon-btn" type="button" aria-label="Cambiar tema claro u oscuro" data-icon="theme"></button>
   </header>
+  <!-- ventana flotante de versión nueva -->
+  <div id="updateBox" role="alertdialog" aria-labelledby="updateTitle" hidden>
+    <span class="update-icon" data-icon="download"></span>
+    <div>
+      <b id="updateTitle">Nueva versión</b>
+      <p id="updateText"></p>
+      <button id="updateNow" type="button" class="btn accent">Actualizar</button>
+      <button id="updateLater" type="button" class="btn ghost">Luego</button>
+    </div>
+  </div>
 
   <div id="scrim" class="scrim" hidden></div>
   <nav id="drawer" class="drawer" aria-label="Menú principal" inert>
@@ -63,11 +74,6 @@
   </nav>
 
   <main>
-    <div id="updateBox" class="card" role="status" hidden>
-      <p id="updateText"></p>
-      <button id="updateNow" type="button" class="btn primary block">Actualizar ahora</button>
-      <button id="updateLater" type="button" class="btn ghost block">Más tarde</button>
-    </div>
     <!-- INICIO -->
     <section id="view-home" class="view">
       <img class="hero" src="banner.jpg" alt="BEREX TUBE SnapFlow Pro, plataforma de video y streaming" width="1280" height="720">

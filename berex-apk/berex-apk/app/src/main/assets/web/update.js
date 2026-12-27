@@ -5,16 +5,31 @@
   if (!app) return;
   let asked = false; // el usuario tocó "Buscar actualización"
 
+  let preview = false; // la ventana se está viendo como prueba
+
+  function show(newer, text) {
+    $('#updateBox').hidden = !newer;
+    $('#updateDot').hidden = !newer; // el icono amarillo se queda aunque toque "Luego"
+    document.body.classList.toggle('has-update', newer);
+    $('#updateText').textContent = text;
+  }
+
   window.berexUpdate = (latest, installed) => {
     const newer = latest > installed;
-    $('#updateBox').hidden = !newer;
-    $('#updateText').textContent = `Hay una nueva versión (1.${latest}). Tienes la 1.${installed}.`;
+    preview = false;
+    show(newer, `Ya salió la 1.${latest}. Tienes la 1.${installed}.`);
     if (asked && !newer) toast(latest ? `Ya tienes la última versión (1.${installed}).` : 'No se pudo comprobar. Revisa tu internet.', !latest);
     asked = false;
   };
+  window.berexUpdatePreview = () => {
+    preview = true;
+    show(true, 'Es una prueba: así avisará cuando salga una versión nueva.');
+  };
 
-  $('#updateNow').onclick = () => app.downloadUpdate();
-  $('#updateLater').onclick = () => { $('#updateBox').hidden = true; };
+  const close = () => { if (preview) show(false, ''); else $('#updateBox').hidden = true; preview = false; };
+  $('#updateNow').onclick = () => { if (preview) close(); else app.downloadUpdate(); };
+  $('#updateLater').onclick = close;
+  $('#updateDot').onclick = () => { $('#updateBox').hidden = !$('#updateBox').hidden; };
   $('#checkUpdate').hidden = false;
   $('#checkUpdate').onclick = () => { asked = true; setDrawer(false); app.checkUpdate(); };
   if (app.testNotice) {
@@ -22,9 +37,9 @@
     $('#testNotice').onclick = () => { setDrawer(false); app.testNotice(); };
   }
   app.checkUpdate();
-  // al volver a la app también se revisa, como mucho una vez por hora
+  // al volver a la app también se revisa, como mucho cada 10 minutos
   let last = Date.now();
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && Date.now() - last > 3600000) { last = Date.now(); app.checkUpdate(); }
+    if (!document.hidden && Date.now() - last > 600000) { last = Date.now(); app.checkUpdate(); }
   });
 })();
