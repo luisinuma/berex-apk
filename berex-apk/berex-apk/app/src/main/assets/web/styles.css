@@ -443,13 +443,16 @@ dialog.car[open] { position: fixed; inset: 0; width: 100%; height: 100%; max-wid
 .share-link { font-size: .8rem; word-break: break-all; user-select: all; text-align: center; }
 
 /* Versión nueva: ventana flotante al costado e icono amarillo arriba. */
-#updateBox { position: fixed; top: calc(74px + env(safe-area-inset-top, 0px)); right: 10px; z-index: 20; width: min(310px, calc(100vw - 20px)); display: flex; gap: 12px; padding: 14px; border-radius: 16px; background: var(--card); border: 2px solid var(--gold); box-shadow: 0 12px 36px #000a; animation: update-in .35s ease-out; }
+#updateBox { position: fixed; inset: 0; margin: auto; height: fit-content; z-index: 31; width: min(320px, calc(100vw - 32px)); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 22px 18px; border-radius: 20px; background: var(--card); border: 2px solid var(--gold); box-shadow: 0 16px 48px #000c; animation: update-in .35s ease-out; }
+.update-shade { position: fixed; inset: 0; z-index: 30; background: #000a; }
+.update-shade[hidden] { display: none; }
 #updateBox[hidden], #updateDot[hidden] { display: none; }
-#updateBox p { margin: 4px 0 10px; font-size: .88rem; }
-#updateBox .btn { padding: 8px 14px; font-size: .86rem; }
+#updateBox b { font-size: 1.15rem; }
+#updateBox p { margin: 6px 0 14px; font-size: .95rem; }
+#updateBox .btn { padding: 11px 20px; font-size: .95rem; }
 .update-icon, #updateDot { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--gold); color: var(--on-gold); }
 body.has-update #status { display: none; }
-@keyframes update-in { from { transform: translateX(110%); } }
+@keyframes update-in { from { opacity: 0; transform: scale(.85); } }
 @media (prefers-reduced-motion: reduce) { #updateBox { animation: none; } }
 
 /* ---------- Auto DJ: consola de dos platos, siempre oscura ---------- */
