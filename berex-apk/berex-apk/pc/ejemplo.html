@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ejemplo Auto DJ</title>
+<button id="play">▶ / ❚❚</button> <button id="next">Mezclar ya</button>
+<select id="mode"><option value="suave">Suave</option><option value="club" selected>Club</option><option value="energia">Energía</option></select>
+<p id="estado">Cargando…</p>
+<ol id="list"></ol>
+<script src="autoDjEngine.js"></script>
+<script>
+  const engine = new AutoDj.Engine({
+    onTrack: track => estado.textContent = 'Suena: ' + track.title,
+    onError: text => estado.textContent = text
+  });
+
+  // Cualquier lista [{ id, title, url, bpm, camelot }] sirve; lo que falte se detecta solo.
+  fetch('/api/pistas').then(r => r.json()).then(tracks => {
+    engine.load(tracks);
+    engine.arrange();
+    list.replaceChildren(...engine.tracks.map(t => Object.assign(document.createElement('li'),
+      { textContent: `${t.title} · ${t.bpm?.toFixed(0) || '?'} BPM · ${t.camelot || '?'}` })));
+    estado.textContent = tracks.length ? 'Lista: toca ▶' : 'Pon canciones en la carpeta downloads.';
+  });
+
+  play.onclick = () => engine.toggle();
+  next.onclick = () => engine.mixNow();
+  mode.onchange = () => engine.setMode(mode.value);
+</script>

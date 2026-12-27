@@ -1,30 +1,22 @@
 'use strict';
-/* Auto DJ: mezcla sola los MP3 y videos del propio equipo. Usa $, el, toast, clock y store de app.js. */
+/* Pantalla del Auto DJ: guarda la música, pinta los dos platos y usa el motor de autoDjEngine.js.
+   Usa $, $$, el, toast, clock y store de app.js. */
 window.DJ = (() => {
-  let tracks = [];
-  let deck = null;      // lo que suena
-  let old = null;       // lo que se va apagando durante la mezcla
-  let pending = null;   // la siguiente, ya preparada en el otro plato
-  let fadeTimer = null, glideTimer = null;
-  let gainIn = 1, gainOut = 0; // volumen de cada plato durante la mezcla
-  let mixing = '';      // tipo de mezcla en curso
-  let turnKind = 0, side = 'B';
-  let failures = 0;
-  const trail = [];     // ids ya sonados, para "anterior"
-  const played = new Set();
-  let shuffle = store.get('berex.dj.shuffle', false);
-  let repeat = store.get('berex.dj.repeat', true);
-  let duck = 1;         // baja la música mientras habla el locutor
+  const engine = new AutoDj.Engine({
+    stage: $('#djStage'),
+    mode: store.get('berex.dj.mode', 'club'),
+    onChange: () => paintLater(),
+    onTrack: track => { setSession(track); paintLater(); },
+    onAnalyzed: track => save(track),
+    onError: text => toast(text, true)
+  });
+  engine.shuffle = store.get('berex.dj.shuffle', false);
+  engine.repeat = store.get('berex.dj.repeat', true);
+
+  let duck = 1, low = 1; // baja la música con la voz y con los spots
+  let speaking = 0;      // número del anuncio en curso
   let speakTimer = null;
-  const SPAN = 90;      // segundos que suena cada canción antes de mezclar la siguiente
-
-  let low = 1;          // baja mientras suena un spot
-  function applyVolume() {
-    if (deck) deck.media.volume = gainIn * duck * low;
-    if (old) old.media.volume = gainOut * duck * low;
-  }
-
-  let speaking = 0;     // número del anuncio en curso
+  const applyVolume = () => engine.setDuck(duck * low);
 
   let after = null;     // qué hacer cuando termine de hablar
   function quiet() {
@@ -77,7 +69,6 @@ window.DJ = (() => {
     return `${h === 1 ? 'Es la una' : `Son las ${h}`}${minutes ? ` y ${minutes}` : ' en punto'} ${part}`;
   }
 
-  /* ---------- "Mi música": queda guardada en este equipo ---------- */
   let dbPromise;
   const openDb = () => dbPromise ||= new Promise((resolve, reject) => {
     const request = indexedDB.open('berex-dj', 1);
@@ -104,33 +95,13 @@ window.DJ = (() => {
       track.id = Date.now() + Math.random();
       toast('No hay espacio para guardarla: solo estará hasta cerrar la app.', true);
     }
-    tracks.push(track);
+    engine.add(track);
     render();
-    study(track);
   }
 
-  /* ---------- análisis de cada canción: una por una y se guarda ---------- */
-  let queue = Promise.resolve();
-  function study(track) {
-    if (track.info?.v === AutoMix.VERSION) return Promise.resolve(track.info);
-    return track.studying ||= queue = queue.then(async () => {
-      try {
-        const info = await AutoMix.analyze(track.blob);
-        if (info && tracks.includes(track)) {
-          track.info = info;
-          if (Number.isInteger(track.id) && track.id < 1e9) {
-            const { studying, ...saved } = track;
-            await inStore('readwrite', s => s.put(saved));
-          }
-        }
-      } catch { /* formato que no se puede analizar */ }
-      // sin análisis: se mezcla solo con el volumen
-      track.info ||= { v: AutoMix.VERSION, bpm: 0, phases: [], cueIn: 0, end: 0 };
-      // cuando ya se conocen todos los ritmos, se arma la sesión
-      if (tracks.every(t => t.info)) arrange();
-      render();
-      return track.info;
-    });
+  // El análisis se guarda con la canción, para hacerlo una sola vez.
+  function save({ id, name, type, blob, info }) {
+    if (Number.isInteger(id) && id < 1e9) inStore('readwrite', s => s.put({ id, name, type, blob, info })).catch(() => {});
   }
 
   const typeOf = file => file.type || (/\.(mp4|webm|mkv|mov)$/i.test(file.name) ? 'video/mp4' : 'audio/mpeg');
@@ -151,425 +122,172 @@ window.DJ = (() => {
   }
 
   async function remove(track) {
-    const wasPlaying = deck?.track === track;
-    if (pending?.deck.track === track) discard();
-    tracks = tracks.filter(t => t !== track);
-    if (wasPlaying) stop();
+    engine.remove(track.id);
     render();
     window.Mixer?.forget(track);
     try { await inStore('readwrite', s => s.delete(track.id)); } catch { /* solo estaba en memoria */ }
   }
 
-  // Ordena la sesión como un set: cada canción seguida de la de ritmo más parecido.
-  // Lo que ya sonó no se mueve.
-  function arrange() {
-    const from = deck ? tracks.indexOf(deck.track) + 1 : 1;
-    const set = tracks.slice(0, from), rest = tracks.slice(from);
-    let bpm = set.at(-1)?.info?.bpm;
-    const far = t => (t.info?.bpm && bpm ? Math.min(...[0.5, 1, 2].map(x => Math.abs(t.info.bpm * x - bpm))) : 40);
-    while (rest.length) {
-      let best = 0;
-      for (let i = 1; i < rest.length; i++) if (far(rest[i]) < far(rest[best])) best = i;
-      const [next] = rest.splice(best, 1);
-      set.push(next);
-      bpm = next.info?.bpm || bpm;
-    }
-    tracks = set;
-  }
-
-  /* ---------- platos y mezcla ---------- */
-  function drop(d) {
-    if (!d) return;
-    d.media.ontimeupdate = d.media.onended = d.media.onerror = d.media.onplay = d.media.onpause = d.media.onplaying = d.media.onloadedmetadata = null;
-    d.media.pause();
-    AutoMix.release(d.nodes);
-    URL.revokeObjectURL(d.media.src);
-    d.media.remove();
-  }
-
-  function endFade() {
-    clearInterval(fadeTimer);
-    drop(old);
-    old = null;
-    mixing = '';
-    gainIn = 1;
-    gainOut = 0;
-    applyVolume();
-    if (deck) { deck.media.style.opacity = 1; AutoMix.neutral(deck.nodes); }
-    glide();
-  }
-
-  // Tras la mezcla, la canción vuelve poco a poco a su velocidad original.
-  function glide() {
-    clearInterval(glideTimer);
-    glideTimer = setInterval(() => {
-      const media = deck?.media;
-      if (!media || Math.abs(media.playbackRate - 1) < 0.003) {
-        if (media) media.playbackRate = 1;
-        return clearInterval(glideTimer);
-      }
-      if (!media.paused) media.playbackRate += (1 - media.playbackRate) * 0.04;
-    }, 250);
-  }
-
-  function discard() {
-    if (!pending) return;
-    clearTimeout(pending.timer);
-    drop(pending.deck);
-    pending = null;
-  }
-
-  function stop() {
-    discard();
-    endFade();
-    drop(deck);
-    deck = null;
-    paint();
-  }
-
-  // Monta una canción en el plato libre, sin hacerla sonar todavía.
-  function mount(track) {
-    const media = document.createElement(track.type.startsWith('video') ? 'video' : 'audio');
-    media.playsInline = true;
-    media.preload = 'auto';
-    media.preservesPitch = true; // cambiar la velocidad no cambia la voz
-    media.src = URL.createObjectURL(track.blob);
-    media.volume = 0;
-    media.style.opacity = 0;
-    const d = { media, track, mixed: false, side: deck?.side === 'A' ? 'B' : 'A', nodes: AutoMix.route(media) };
-    study(track);
-    media.onloadedmetadata = () => {
-      // en mezcla automática se salta la introducción floja
-      const from = track.info?.cueIn || 0;
-      if (from > 1 && d.fromCue) media.currentTime = AutoMix.beatNear(track.info, from);
-    };
-    wire(d);
-    $('#djStage').append(media);
-    return d;
-  }
-
-  // Cuántos segundos dura la mezcla: 16 golpes (8 si la canción es corta).
-  function mixLength(d) {
-    const duration = d.media.duration;
-    const step = AutoMix.beat(d.track.info);
-    const length = step ? Math.min(16, Math.max(6, step * 16)) : 8;
-    return Math.min(length, duration / 4);
-  }
-
-  // En qué segundo de la canción empieza a entrar la siguiente.
-  function mixPoint(d) {
-    const { duration } = d.media;
-    if (!Number.isFinite(duration)) return Infinity;
-    if (duration < 30) return Infinity;
-    const info = d.track.info;
-    let at = (info?.end || duration) - mixLength(d) - 0.5;
-    at = Math.min(at, (info?.cueIn || 0) + SPAN);
-    at = AutoMix.beatNear(info, Math.max(at, 10));
-    return Math.min(at, duration - 2);
-  }
-
-  function chooseKind(from, to) {
-    if (!from.nodes || !to.nodes) return 'fundido';
-    return ['bajos', 'filtro', 'eco'][turnKind++ % 3];
-  }
-
-  // La que está preparada toma el mando y la anterior se va apagando.
-  function begin(seconds) {
-    const next = pending;
-    if (!next) return;
-    clearTimeout(next.timer);
-    pending = null;
-    endFade();
-    clearInterval(glideTimer);
-    const previous = deck && !deck.media.paused && !deck.media.ended ? deck : null;
-    if (!previous) drop(deck);
-    old = previous;
-    deck = next.deck;
-    deck.mixed = false;
-    side = deck.side;
-    played.add(deck.track.id);
-    const { media, track } = deck;
-    if (!previous || !seconds) {
-      drop(old);
-      old = null;
-      gainIn = 1;
-      media.style.opacity = 1;
-    } else {
-      old.mixed = true;
-      mixing = chooseKind(old, deck);
-      gainIn = 0;
-      gainOut = 1;
-      // al mismo ritmo y golpe con golpe
-      const outBpm = (old.track.info?.bpm || 0) * old.media.playbackRate;
-      const speed = AutoMix.match(outBpm, track.info?.bpm);
-      media.playbackRate = speed;
-      crossfade(seconds, speed);
-    }
-    applyVolume();
-    paint();
-    setSession(track);
-    media.play().catch(() => { if (deck?.media === media) toast('Toca el botón de reproducir para empezar.'); });
-  }
-
-  // Corrige unas milésimas la velocidad para que los golpes caigan juntos.
-  function align(speed) {
-    const a = old.track.info, b = deck.track.info;
-    if (!a?.bpm || !b?.bpm || Math.abs(a.bpm * old.media.playbackRate - b.bpm * speed) > 2) return;
-    const position = (d, info) => (d.media.currentTime - AutoMix.beatNear(info, d.media.currentTime)) / AutoMix.beat(info);
-    let error = position(deck, b) - position(old, a);
-    error -= Math.round(error);
-    deck.media.playbackRate = speed * (1 - Math.max(-0.02, Math.min(0.02, error * 0.08)));
-  }
-
-  function crossfade(seconds, speed) {
-    let elapsed = 0, last = performance.now();
-    fadeTimer = setInterval(() => {
-      const now = performance.now(), passed = (now - last) / 1000;
-      last = now;
-      if (!deck || !old || deck.media.paused) return; // en pausa la mezcla espera
-      elapsed += passed;
-      const k = Math.min(1, elapsed / seconds);
-      ({ gIn: gainIn, gOut: gainOut } = AutoMix.shape(mixing, k, old.nodes, deck.nodes, AutoMix.beat(old.track.info)));
-      applyVolume();
-      deck.media.style.opacity = k;
-      if (speed && k > 0.1 && k < 0.6) align(speed);
-      $('#djFader').style.left = `${(deck.side === 'B' ? k : 1 - k) * 100}%`;
-      paintStatus();
-      if (k >= 1 || old.media.ended && k > 0.5) { endFade(); paint(); }
-    }, 40);
-  }
-
-  // Deja la siguiente en el otro plato; "when" es el segundo exacto en que entra.
-  function prepare(track) {
-    discard();
-    if (!track) return false;
-    endFade();
-    const d = mount(track);
-    d.fromCue = true;
-    pending = { deck: d, timer: null };
-    paint();
-    return true;
-  }
-
-  function schedule(at) {
-    if (!pending || pending.timer || !deck) return;
-    const wait = Math.max(0, (at - deck.media.currentTime) / deck.media.playbackRate);
-    pending.timer = setTimeout(() => {
-      if (!pending) return;
-      if (deck?.media.paused && !deck.media.ended) { pending.timer = null; return; }
-      begin(mixLength(deck));
-    }, wait * 1000);
-  }
-
-  async function playTrack(track, fade = true) {
-    if (!track) return;
-    if ($('#playerModal').open) $('#playerModal').close();
-    window.Mixer?.pause();
-    await AutoMix.wake();
-    const playing = deck && !deck.media.paused;
-    if (!prepare(track)) return;
-    // cambio pedido a mano: mezcla corta
-    begin(fade && playing ? Math.min(4, mixLength(deck)) || 4 : 0);
-  }
-
-  function wire(d) {
-    d.media.ontimeupdate = () => {
-      if (d !== deck) return;
-      const { currentTime, duration } = d.media;
-      if (!Number.isFinite(duration)) return;
-      $('#djSeek').value = Math.round((currentTime / duration) * 1000);
-      $('#djTime').textContent = `${clock(currentTime)} / ${clock(duration)}`;
-      const at = mixPoint(d);
-      paintStatus(at);
-      if (d.mixed || d.media.paused || old) return;
-      if (currentTime >= at - 6 && !pending) prepare(pick());
-      if (currentTime >= at - 0.8) schedule(at);
-    };
-    d.media.onplaying = () => { failures = 0; };
-    d.media.onended = () => {
-      if (d !== deck) return;
-      if (pending) begin(0); else advance(1, false);
-    };
-    d.media.onplay = d.media.onpause = () => { if (d === deck) paint(); };
-    d.media.onerror = () => {
-      if (d !== deck) { if (pending?.deck === d) discard(); return; }
-      toast(`No se pudo abrir "${d.track.name}".`, true);
-      if (++failures < tracks.length) advance(1, false);
-    };
-  }
-
-  // La que sigue en la sesión, sin cambiar nada: es la que se ve en el otro plato.
-  function upcoming() {
-    if (shuffle) return null;
-    const at = deck ? tracks.indexOf(deck.track) : -1;
-    return tracks[at + 1] || (repeat ? tracks[0] : null) || null;
-  }
-
-  // Qué canción toca después.
-  function pick() {
-    if (!tracks.length) return null;
-    if (!shuffle || tracks.length < 2) {
-      const at = deck ? tracks.indexOf(deck.track) : -1;
-      return tracks[at + 1] || (repeat || at < 0 ? tracks[0] : null);
-    }
-    let rest = tracks.filter(t => t !== deck?.track && !played.has(t.id));
-    if (!rest.length) {
-      if (!repeat) return null;
-      played.clear();
-      rest = tracks.filter(t => t !== deck?.track);
-    }
-    return rest[Math.floor(Math.random() * rest.length)];
-  }
-
-  function advance(step, fade = true) {
-    if (!tracks.length) return;
-    const at = deck ? tracks.indexOf(deck.track) : -1;
-    if (step < 0) {
-      let previous = null;
-      while (trail.length && !previous) { const id = trail.pop(); previous = tracks.find(t => t.id === id); }
-      return playTrack(previous || tracks[(Math.max(at, 0) - 1 + tracks.length) % tracks.length], fade);
-    }
-    const next = pending?.deck.track || pick();
-    if (next && deck) trail.push(deck.track.id);
-    return playTrack(next, fade);
-  }
-
-  // Botón "Mezclar ya": entra la siguiente en el próximo golpe, con la mezcla completa.
-  async function mixNow() {
-    if (!deck || deck.media.paused) return toggle();
-    if (old) return;
-    await AutoMix.wake();
-    if (!pending && !prepare(pick())) return toast('No hay otra canción para mezclar.', true);
-    trail.push(deck.track.id);
-    deck.mixed = true;
-    const info = deck.track.info;
-    let at = AutoMix.beatNear(info, deck.media.currentTime + 0.6);
-    if (at < deck.media.currentTime + 0.2) at += AutoMix.beat(info) || 0.6;
-    const next = pending;
-    const launch = () => { if (next === pending) { clearTimeout(next.timer); next.timer = null; schedule(at); } };
-    // se espera a que la siguiente esté cargada
-    if (next.deck.media.readyState >= 2) launch(); else next.deck.media.addEventListener('canplay', launch, { once: true });
-  }
-
   function toggle() {
-    if (!deck) return tracks.length ? advance(1, false) : toast('Primero añade canciones.', true);
-    if (deck.media.paused) { AutoMix.wake(); deck.media.play(); old?.media.play(); } else pause();
+    if (!engine.deck && engine.tracks.length) { if ($('#playerModal').open) $('#playerModal').close(); window.Mixer?.pause(); }
+    if (engine.playing()) return pause();
+    engine.toggle();
   }
 
   function pause() {
     hush();
-    if (pending) { clearTimeout(pending.timer); pending.timer = null; if (deck) deck.mixed = false; }
-    deck?.media.pause();
-    old?.media.pause();
+    engine.pause();
   }
+
+  const start = action => { if ($('#playerModal').open) $('#playerModal').close(); window.Mixer?.pause(); action(); };
 
   function setSession(track) {
     if (!('mediaSession' in navigator)) return;
     navigator.mediaSession.metadata = new MediaMetadata({ title: track.name, artist: 'BEREX Auto DJ' }); // sin imagen: la notificación usa la portada de la app
-    const actions = { play: toggle, pause, previoustrack: () => advance(-1), nexttrack: () => advance(1) };
+    const actions = { play: toggle, pause, previoustrack: () => engine.step(-1), nexttrack: () => engine.step(1) };
     for (const [name, handler] of Object.entries(actions)) navigator.mediaSession.setActionHandler(name, handler);
   }
 
   /* ---------- pantalla ---------- */
-  const tempo = d => (d.track.info?.bpm ? `${(d.track.info.bpm * d.media.playbackRate).toFixed(0)} BPM` : d.track.info ? 'sin ritmo claro' : 'analizando…');
+  let painting = false, listed = '';
+  function paintLater() {
+    if (painting) return;
+    painting = true;
+    queueMicrotask(() => { painting = false; render(); });
+  }
+
+  const tag = info => (info ? [info.bpm ? info.bpm.toFixed(0) + ' BPM' : 'sin ritmo', info.camelot].filter(Boolean).join(' · ') : 'analizando…');
 
   function paintPlates() {
-    const next = !old && !pending ? upcoming() : null;
-    const other = deck?.side === 'A' ? 'B' : 'A';
+    const { deck, old, pending, tracks } = engine;
+    const next = !old && !pending ? engine.upcoming() : null;
+    const free = deck?.side === 'A' ? 'B' : 'A';
     for (const letter of ['A', 'B']) {
       const d = [deck, old, pending?.deck].find(x => x?.side === letter);
       // plato sin montar: se ve la canción que le toca
-      const waiting = d ? null : !deck ? tracks[letter === 'A' ? 0 : 1] : letter === other && next !== deck.track ? next : null;
+      const waiting = d ? null : !deck ? tracks[letter === 'A' ? 0 : 1] : letter === free && next !== deck.track ? next : null;
       const plate = $('#plate' + letter);
       plate.classList.toggle('loaded', !!d || !!waiting);
       plate.classList.toggle('live', !!d && d === deck);
       plate.classList.toggle('spin', !!d && d !== pending?.deck && !d.media.paused);
       plate.querySelector('strong').textContent = d ? d.track.name : waiting?.name || `Plato ${letter}`;
-      plate.querySelector('small').textContent = d ? (d === pending?.deck ? `lista · ${tempo(d)}` : tempo(d))
-        : waiting ? `en espera · ${waiting.info?.bpm ? `${waiting.info.bpm.toFixed(0)} BPM` : waiting.info ? 'lista' : 'analizando…'}` : 'libre';
+      plate.querySelector('small').textContent = d ? (d === pending?.deck ? 'lista · ' : '') + tag(d.track.info && { ...d.track.info, bpm: d.track.info.bpm * d.media.playbackRate })
+        : waiting ? tag(waiting.info) : 'libre';
     }
-    if (!old) $('#djFader').style.left = !deck ? '50%' : side === 'A' ? '0%' : '100%';
   }
 
-  function paintStatus(at = deck ? mixPoint(deck) : Infinity) {
+  // Forma de onda de la canción, con lo ya sonado y el punto de mezcla.
+  function paintWave(at) {
+    const canvas = $('#djWave'), g = canvas.getContext('2d');
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    const d = engine.deck, wave = (d?.track.info || engine.tracks[0]?.info)?.wave;
+    if (!wave?.length) return;
+    const duration = d?.media.duration, done = d && Number.isFinite(duration) ? d.media.currentTime / duration : 0;
+    const width = canvas.width / wave.length;
+    wave.forEach((v, i) => {
+      const h = Math.max(2, v / 100 * canvas.height);
+      g.fillStyle = i / wave.length < done ? (d.side === 'A' ? '#e9b64a' : '#27c4c9') : '#3a4560';
+      g.fillRect(i * width, (canvas.height - h) / 2, width - 1, h);
+    });
+    if (Number.isFinite(at) && Number.isFinite(duration)) {
+      g.fillStyle = '#fff';
+      g.fillRect(at / duration * canvas.width - 2, 0, 3, canvas.height);
+    }
+  }
+
+  function paintLive() {
+    const { deck, old, tracks, kind, progress } = engine;
     const duration = deck?.media.duration;
-    const marked = Number.isFinite(at) && Number.isFinite(duration);
-    $('#djMark').hidden = !marked;
-    if (marked) $('#djMark').style.left = `${(at / duration) * 100}%`;
-    const studied = tracks.filter(t => t.info).length;
+    const at = deck ? engine.mixPoint() : Infinity;
+    const match = engine.match();
+    const known = tracks.filter(t => t.info).length;
     let text = !tracks.length ? 'Sube tus canciones y se arma la mezcla'
-      : studied < tracks.length ? `Preparando la mezcla… ${studied} de ${tracks.length}`
-        : 'Mezcla lista: toca ▶';
-    if (mixing) text = `Mezclando: ${AutoMix.KINDS[mixing].toLowerCase()}`;
+      : known < tracks.length ? `Analizando tu música… ${known} de ${tracks.length}` : 'Mezcla lista: toca ▶';
+    let bar = 0;
+    if (old) { text = `${AutoDj.KINDS[kind]} · ${Math.round(progress * 100)} %`; bar = progress; }
     else if (deck?.media.paused) text = 'En pausa';
-    else if (deck) text = marked && at > deck.media.currentTime ? `Mezcla en ${clock(at - deck.media.currentTime)}` : 'Sonando';
+    else if (deck) {
+      const left = at - deck.media.currentTime;
+      text = Number.isFinite(at) && left > 0 ? `${match ? AutoDj.KINDS[match.kind] : 'Mezcla'} en ${clock(left)}` : 'Sonando';
+      if (Number.isFinite(at)) bar = Math.min(1, Math.max(0, (deck.media.currentTime - deck.cue) / (at - deck.cue)));
+    }
     $('#djMixStatus').textContent = text;
-    $('#djConsole').classList.toggle('mixing', !!mixing);
+    $('#djBar').style.width = `${bar * 100}%`;
+    $('#djFader').style.left = !deck ? '50%' : `${(deck.side === 'B' ? (old ? progress : 1) : (old ? 1 - progress : 0)) * 100}%`;
+    $('#djConsole').classList.toggle('mixing', !!old);
+    const key = $('#djKey'), lock = $('#djLock');
+    key.textContent = !match || !match.from || !match.to ? 'Clave: —' : `${match.from} → ${match.to} · ${match.name}`;
+    key.className = 'chip' + (match?.from && match.to ? (match.ok ? ' good' : ' bad') : '');
+    lock.textContent = !match?.bpm ? 'BPM: —' : match.locked ? `BPM lock ${match.bpm.toFixed(0)}` : `${match.bpm.toFixed(0)} BPM · sin lock`;
+    lock.className = 'chip' + (match?.bpm ? (match.locked ? ' good' : ' bad') : '');
+    $('#djSeek').value = deck && Number.isFinite(duration) ? Math.round(deck.media.currentTime / duration * 1000) : 0;
+    $('#djTime').textContent = deck && Number.isFinite(duration) ? `${clock(deck.media.currentTime)} / ${clock(duration)}` : '';
+    paintWave(at);
+    paintPlates();
   }
 
   function paint() {
-    const playing = !!deck && !deck.media.paused;
+    const playing = engine.playing(), deck = engine.deck;
     UI.set($('#djPlay'), playing ? 'pause' : 'play');
     $('#djTitle').textContent = deck ? deck.track.name : 'Auto DJ';
     $('#djStage').classList.toggle('video', !!deck?.track.type.startsWith('video'));
     $('#djStage').classList.toggle('spin', playing); // lo consulta el Modo carro
-    $('#djShuffle').classList.toggle('on', shuffle);
-    $('#djRepeat').classList.toggle('on', repeat);
-    $('#djShuffle').setAttribute('aria-pressed', String(shuffle));
-    $('#djRepeat').setAttribute('aria-pressed', String(repeat));
-    if (!deck) { $('#djTime').textContent = ''; $('#djSeek').value = 0; }
-    const at = deck ? tracks.indexOf(deck.track) : 0;
+    for (const [name, button] of [['shuffle', $('#djShuffle')], ['repeat', $('#djRepeat')]]) {
+      button.classList.toggle('on', engine[name]);
+      button.setAttribute('aria-pressed', String(engine[name]));
+    }
+    for (const button of $$('#djModes button')) button.setAttribute('aria-pressed', String(button.dataset.mode === engine.mode));
+    const at = deck ? engine.tracks.indexOf(deck.track) : 0;
     const first = deck?.side || 'A';
     [...$('#djList').children].forEach((row, i) => {
-      row.classList.toggle('done', tracks[i] === deck?.track);
-      // en qué plato le toca y a qué ritmo va
+      const track = engine.tracks[i];
+      row.classList.toggle('done', track === deck?.track);
+      // en qué plato le toca, a qué ritmo va y en qué clave
       const plate = Math.abs(i - at) % 2 ? (first === 'A' ? 'B' : 'A') : first;
-      const bpm = tracks[i]?.info?.bpm;
-      row.querySelector('em').textContent = `${plate}${bpm ? ` · ${bpm.toFixed(0)}` : ''}`;
+      const info = track?.info;
+      row.querySelector('em').textContent = [plate, info?.bpm ? info.bpm.toFixed(0) : '', info?.camelot].filter(Boolean).join(' · ');
     });
-    paintPlates();
-    paintStatus();
+    paintLive();
   }
 
-  // Luces que marcan el golpe de lo que suena.
-  setInterval(() => {
-    if (!deck || deck.media.paused || $('#view-dj').hidden) return;
-    const info = deck.track.info;
-    if (!info?.bpm) return;
-    const count = Math.floor((deck.media.currentTime - info.phases[0]) / AutoMix.beat(info));
-    [...$('#djBeats').children].forEach((dot, i) => dot.classList.toggle('on', i === ((count % 4) + 4) % 4));
-  }, 60);
-
   function render() {
-    $('#djList').replaceChildren(...tracks.map(track => el('li', { className: 'item track' },
-      el('button', { type: 'button', className: 'name', innerHTML: UI.icon(track.type.startsWith('video') ? 'film' : 'music'),
-        onclick: () => { if (deck) trail.push(deck.track.id); playTrack(track); } }, el('span', { textContent: track.name }), el('em', { title: 'BPM' })),
-      el('button', { type: 'button', className: 'btn ghost', innerHTML: UI.icon('close'), ariaLabel: 'Quitar ' + track.name, onclick: () => remove(track) }))));
-    $('#djEmpty').hidden = tracks.length > 0;
+    const order = engine.tracks.map(t => t.id).join();
+    if (order !== listed || $('#djList').children.length !== engine.tracks.length) {
+      listed = order;
+      $('#djList').replaceChildren(...engine.tracks.map(track => el('li', { className: 'item track' },
+        el('button', { type: 'button', className: 'name', innerHTML: UI.icon(track.type.startsWith('video') ? 'film' : 'music'),
+          onclick: () => start(() => engine.choose(track)) }, el('span', { textContent: track.name }), el('em', { title: 'Plato, BPM y clave' })),
+        el('button', { type: 'button', className: 'btn ghost', innerHTML: UI.icon('close'), ariaLabel: 'Quitar ' + track.name, onclick: () => remove(track) }))));
+    }
+    $('#djEmpty').hidden = engine.tracks.length > 0;
     paint();
   }
 
+  // Mientras se ve la mesa: barra, onda y luces al golpe.
+  setInterval(() => {
+    if ($('#view-dj').hidden || $('#djAuto').hidden) return;
+    paintLive();
+    const deck = engine.deck, info = deck?.track.info;
+    $('#djConsole').style.setProperty('--level', engine.playing() ? engine.level().toFixed(2) : 0);
+    if (!engine.playing() || !info?.bpm) return;
+    const count = Math.floor((deck.media.currentTime - info.downbeat) / AutoDj.beatLength(info));
+    [...$('#djBeats').children].forEach((dot, i) => dot.classList.toggle('on', i === ((count % 4) + 4) % 4));
+  }, 100);
+
   $('#djFiles').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
   $('#djPlay').onclick = toggle;
-  $('#djMixNow').onclick = mixNow;
-  // al entrar al Auto DJ se analiza la biblioteca, para saber el ritmo de cada canción
-  const studyAll = () => tracks.forEach(study);
-  for (const button of $$('[data-go="dj"]')) button.addEventListener('click', studyAll);
-  $('#djPrev').onclick = () => advance(-1);
-  $('#djNext').onclick = () => advance(1);
-  $('#djShuffle').onclick = () => { shuffle = !shuffle; store.set('berex.dj.shuffle', shuffle); paint(); };
-  $('#djRepeat').onclick = () => { repeat = !repeat; store.set('berex.dj.repeat', repeat); paint(); };
-  $('#djSeek').oninput = e => {
-    if (!deck || !Number.isFinite(deck.media.duration)) return;
-    discard();
-    deck.mixed = false;
-    deck.media.currentTime = (e.target.value / 1000) * deck.media.duration;
-  };
+  $('#djMixNow').onclick = () => engine.mixNow();
+  $('#djPrev').onclick = () => start(() => engine.step(-1));
+  $('#djNext').onclick = () => start(() => engine.step(1));
+  $('#djShuffle').onclick = () => { engine.shuffle = !engine.shuffle; store.set('berex.dj.shuffle', engine.shuffle); paint(); };
+  $('#djRepeat').onclick = () => { engine.repeat = !engine.repeat; store.set('berex.dj.repeat', engine.repeat); paint(); };
+  for (const button of $$('#djModes button')) button.onclick = () => { engine.setMode(button.dataset.mode); store.set('berex.dj.mode', engine.mode); paint(); };
+  $('#djSeek').oninput = e => engine.seek(e.target.value / 1000);
 
   render();
   inStore('readonly', s => s.getAll()).then(saved => {
-    tracks = [...saved, ...tracks.filter(t => !saved.some(s => s.id === t.id))];
-    if (tracks.every(t => t.info)) arrange();
+    engine.load([...saved, ...engine.tracks.filter(t => !saved.some(s => s.id === t.id))]);
+    if (engine.tracks.every(t => t.info?.v === AutoDj.VERSION)) engine.arrange();
     render();
   }).catch(() => {});
 
@@ -578,5 +296,5 @@ window.DJ = (() => {
     toast('Guardado en Mi música.');
   }
 
-  return { pause, addFromUrl, addFiles, addBlob, remove, tracks: () => tracks, speak, timeWords, duck: on => { low = on ? 0.2 : 1; applyVolume(); }, playing: () => !!deck && !deck.media.paused };
+  return { pause, addFromUrl, addFiles, addBlob, remove, tracks: () => engine.tracks, speak, timeWords, duck: on => { low = on ? 0.2 : 1; applyVolume(); }, playing: () => engine.playing() };
 })();

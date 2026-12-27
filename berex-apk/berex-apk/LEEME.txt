@@ -14,3 +14,11 @@ COMO INSTALARLA (en el celular)
 3. Abrelo y permite "Instalar apps desconocidas".
 
 Si "Crear APK" sale en rojo, toma una foto del error y enviala en el chat.
+
+== Auto DJ (autoDjEngine.js) ==
+Motor de mezcla: app/src/main/assets/web/autoDjEngine.js
+Ejemplo mínimo:   pc/ejemplo.html
+Opcional en PC (Node 18+ y ffmpeg, sin npm):
+    cd pc
+    node analizar-audio.js "C:\ruta\a\tu\musica"
+    abrir http://127.0.0.1:3720

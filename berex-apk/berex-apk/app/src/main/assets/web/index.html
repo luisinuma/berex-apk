@@ -206,6 +206,11 @@
       </div>
       <div id="djAuto">
       <div id="djConsole" class="card dj console">
+        <div id="djModes" class="modes" role="group" aria-label="Modo DJ">
+          <button type="button" data-mode="suave">Suave</button>
+          <button type="button" data-mode="club">Club</button>
+          <button type="button" data-mode="energia">Energía</button>
+        </div>
         <div id="djStage" class="stage"></div>
         <div class="plates">
             <div id="plateA" class="plate a">
@@ -220,8 +225,10 @@
         <div class="fader" aria-hidden="true"><b>A</b><div><i id="djFader"></i></div><b>B</b></div>
         <div id="djBeats" class="beats" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <p id="djMixStatus" class="mix-status"></p>
+        <div class="mix-bar" aria-hidden="true"><i id="djBar"></i></div>
         <h2 id="djTitle">Auto DJ</h2>
-        <div class="seek"><input id="djSeek" type="range" min="0" max="1000" value="0" aria-label="Avance de la canción"><i id="djMark" title="Aquí empieza la mezcla" hidden></i></div>
+        <div class="chips"><span id="djKey" class="chip">Clave: —</span><span id="djLock" class="chip">BPM: —</span></div>
+        <div class="seek"><canvas id="djWave" width="640" height="88" aria-hidden="true"></canvas><input id="djSeek" type="range" min="0" max="1000" value="0" aria-label="Avance de la canción"></div>
         <p id="djTime" class="muted"></p>
         <div class="controls">
           <button id="djShuffle" type="button" class="btn ghost" aria-label="Aleatorio" data-icon="shuffle"></button>
@@ -561,7 +568,7 @@
   <script src="effects.js" defer></script>
   <script src="tracks.js" defer></script>
   <script src="app.js" defer></script>
-  <script src="automix.js" defer></script>
+  <script src="autoDjEngine.js" defer></script>
   <script src="dj.js" defer></script>
   <script src="mixer.js" defer></script>
   <script src="fx.js" defer></script>

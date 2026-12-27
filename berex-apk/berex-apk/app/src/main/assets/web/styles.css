@@ -472,8 +472,18 @@ body.has-update #status { display: none; }
 .beats i:first-child.on { background: var(--a); box-shadow: 0 0 8px var(--a); }
 .mix-status { margin: 8px 0; font-size: .82rem; font-weight: 700; color: #9fb0c5; font-variant-numeric: tabular-nums; }
 .console.mixing .mix-status { color: var(--a); }
-.seek { position: relative; }
-.seek i { position: absolute; top: 50%; width: 3px; height: 16px; margin-top: -8px; border-radius: 2px; background: var(--a); pointer-events: none; }
+.seek { margin-top: 4px; }
+.seek canvas { display: block; width: 100%; height: 44px; }
+.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 12px; padding: 4px; border-radius: 999px; background: #0b0e15; border: 1px solid #29334a; }
+.modes button { min-height: 36px; border: 0; border-radius: 999px; background: none; color: #9fb0c5; font-weight: 700; font-size: .82rem; }
+.modes button[aria-pressed="true"] { background: linear-gradient(90deg, var(--a), var(--b)); color: #0b0e15; }
+.mix-bar { height: 6px; margin: 0 4px 10px; border-radius: 3px; background: #232c3f; overflow: hidden; }
+.mix-bar i { display: block; width: 0; height: 100%; background: linear-gradient(90deg, var(--a), var(--b)); }
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 4px 0 6px; }
+.chip { padding: 3px 10px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: #9fb0c5; border: 1px solid #33405a; }
+.chip.good { color: #3ecf8e; border-color: #3ecf8e; }
+.chip.bad { color: #ffab5d; border-color: #ffab5d; }
+.plate.live .platter { filter: drop-shadow(0 0 calc(var(--level, 0) * 14px) var(--deck)); }
 .console .controls .btn:not(.primary) { color: #eef3f8; border-color: #33405a; background: #151b27; }
 .console .controls .btn.on { color: #27c4c9; border-color: #27c4c9; }
 .console .mix-now { width: 100%; margin-top: 4px; background: linear-gradient(90deg, var(--a), var(--b)); color: #0b0e15; border: 0; font-weight: 800; }
