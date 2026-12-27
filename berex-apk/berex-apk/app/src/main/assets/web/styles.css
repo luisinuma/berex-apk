@@ -550,10 +550,13 @@ dialog.dlwin { width: min(92vw, 340px); }
 .artist #artistBack { object-fit: cover; filter: blur(18px) brightness(.45); transform: scale(1.15); }
 .artist #artistImg { object-fit: contain; }
 .artist img:not([src]), .artist.empty img { display: none; }
+.artist.empty { background: linear-gradient(135deg, hsl(var(--h, 220) 62% 40%), hsl(calc(var(--h, 220) + 70) 65% 16%)); }
 .artist img.in { animation: artist-in .8s ease; }
 @keyframes artist-in { from { opacity: 0; } }
-.artist .initial { position: absolute; inset: 0; display: none; place-items: center; font-size: 4.5rem; font-weight: 800; color: #4a5775; }
+.artist .initial { position: absolute; inset: 0; display: none; place-items: center; font-size: 4.5rem; font-weight: 800; color: #ffffffb3; }
 .artist.empty .initial { display: grid; }
 .artist figcaption { position: absolute; inset: auto 0 0 0; display: flex; flex-direction: column; padding: 26px 12px 8px; text-align: left; color: #fff; background: linear-gradient(transparent, #000d); }
 .artist figcaption small { color: #b9c4d4; font-size: .66rem; }
 .artist-pick { position: absolute; top: 8px; right: 8px; border: 0; padding: 5px 10px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: #fff; background: #000a; cursor: pointer; }
+/* miniatura de cada canción en la lista del Auto DJ */
+#djList .thumb { flex: none; width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; font-weight: 800; color: #fff; background: hsl(var(--h, 220) 55% 34%) center / cover no-repeat; }

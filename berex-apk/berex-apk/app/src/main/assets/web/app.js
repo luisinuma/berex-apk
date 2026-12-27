@@ -643,6 +643,7 @@ function downloadOne(watch = false) {
   const range = trimValues();
   if (!range) return;
   const job = options(url, current?.url === url ? current.title : url, range.start, range.end);
+  job.thumbnail = current?.url === url ? current.thumbnail : '';
   if (watch) {
     // MP4 de hasta 1080p para que cualquier navegador pueda reproducirlo.
     const quality = job.type === 'mp4' ? String(Math.min(Number(job.quality), 1080)) : '720';
@@ -660,7 +661,7 @@ function quickDownload(video, type, quality) {
   const range = fromHome ? trimValues() : { start: '', end: '' };
   if (!range) return;
   if (fromHome) go('downloads');
-  showDownload(addJob({ url: video.url, title: video.title, ...range, type, quality,
+  showDownload(addJob({ url: video.url, title: video.title, thumbnail: video.thumbnail, ...range, type, quality,
     nowm: detect(video.url) === 'tiktok' && $('#nowm').checked }));
 }
 
@@ -765,6 +766,13 @@ function finishJob(job, result) {
   pumpQueue();
   if (job.watch) openPlayer(job.title, job.fileUrl);
   else if (job.fileUrl) window.Android?.save(job.fileUrl); // queda en Descargas
+  if (job.type === 'mp3' && job.fileUrl && !job.watch) toAutoDj(job, true); // y lista en Auto DJ
+}
+
+// Nombre y portada con los que una descarga entra al Auto DJ.
+function toAutoDj(job, auto) {
+  const id = youtubeId(job.url), title = job.title === job.url ? job.name.replace(/\.[^.]+$/, '') : job.title;
+  window.DJ.addFromUrl(job.fileUrl, `${title}.${job.type}`, id ? `https://i.ytimg.com/vi/${id}/mqdefault.jpg` : job.thumbnail, auto);
 }
 
 function failJob(job, message) {
@@ -814,7 +822,7 @@ function renderQueue() {
       actions.append(job.simulated
         ? button('Bajar archivo de prueba', () => demoFile(job), 'accent')
         : UI.set(el('a', { className: 'btn accent', href: job.fileUrl, download: '' }), 'download', 'Guardar archivo'));
-      if (job.fileUrl && job.type !== 'srt') actions.append(button('Al Auto DJ', () => window.DJ.addFromUrl(job.fileUrl, job.name), 'ghost', 'headphones'));
+      if (job.fileUrl && job.type !== 'srt') actions.append(button('Al Auto DJ', () => toAutoDj(job), 'ghost', 'headphones'));
       if (lanUrl && job.fileUrl) actions.append(button('QR archivo', () => showQr(lanUrl + job.fileUrl), 'ghost', 'qr'));
     }
     if (job.state === 'error') actions.append(button('Reintentar', () => { removeJob(job); addJob({ ...job, row: null }); }, 'primary'));

@@ -1,15 +1,16 @@
 'use strict';
 // Foto del artista de la canción que suena en Auto DJ. La pone la app sola: busca en Wikipedia y en YouTube,
-// la guarda en el celular (así sale sin internet) y, mientras no la tenga, usa la portada que traiga el MP3.
+// la guarda en el celular (así sale sin internet) y, mientras no la tenga, usa la portada de la descarga o del MP3.
+// Si no hay ninguna, dibuja una con el nombre: ninguna canción queda sin imagen.
 (() => {
   const box = $('#djArtist'), front = $('#artistImg'), back = $('#artistBack'), another = $('#artistOther');
-  const WEEK = 7 * 24 * 3600 * 1000;
+  const DAY = 24 * 3600 * 1000, VERSION = 2; // al mejorar la búsqueda se sube VERSION y se reintenta
   const MUSIC = /cantante|cantautor|músic|grupo|banda|orquesta|agrupación|dúo|trío|raper|compositor|disc ?jockey|\bdj\b|singer|band|musician|rapper|songwriter/i;
   const WORK = /^(canción|álbum|sencillo|disco|song|album|single)\b/i;
   const plain = text => String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const squash = text => plain(text).replace(/ /g, '');
-  const urls = new Map(), pending = new Map();
-  let current = null, turn = 0, coverUrl = '';
+  const urls = new Map(), pending = new Map(), ownUrls = new WeakMap(), rows = new WeakMap();
+  let current = null, turn = 0;
 
   // "Artista - Tema (Video oficial)": el artista suele ir al principio; a veces, al final.
   function read(title) {
@@ -27,6 +28,7 @@
     return { whole: clean || title, names: list };
   }
   const keyOf = song => plain(song.names[0] || song.whole);
+  const hue = key => [...key].reduce((sum, c) => (sum * 31 + c.codePointAt(0)) % 360, 0);
 
   /* ---------- fotos guardadas en el celular ---------- */
   let dbPromise;
@@ -98,6 +100,13 @@
         yield { source: video.thumbnail, name: asked, credit: 'Imagen: YouTube' };
       }
     }
+    // 4) nombres escritos a medias: vale un video que coincida en al menos la mitad de las palabras
+    for (const video of items.slice(0, 5)) {
+      const text = ` ${plain(video.title)} ${plain(video.channel)} `;
+      if (video.thumbnail && wanted.length && wanted.filter(w => text.includes(` ${w} `)).length * 2 >= wanted.length) {
+        yield { source: video.thumbnail, name: asked, credit: 'Imagen: YouTube' };
+      }
+    }
   }
 
   // La imagen se trae a través de la propia app para poder guardarla.
@@ -126,11 +135,12 @@
     if (!pending.has(key)) {
       pending.set(key, (async () => {
         const saved = await read_(key);
-        if (saved?.blob || (saved && Date.now() - saved.when < WEEK)) return saved;
+        if (saved?.blob || (saved?.v === VERSION && Date.now() - saved.when < DAY)) return saved;
         const found = await find(song, []);
         if (found === undefined) return undefined; // se intenta de nuevo cuando haya internet
-        const entry = { ...found, key, when: Date.now() };
+        const entry = { ...found, key, v: VERSION, when: Date.now() };
         await keep(entry);
+        refreshRows(key);
         return entry;
       })().finally(() => pending.delete(key)));
     }
@@ -169,11 +179,32 @@
   }
 
   /* ---------- pantalla ---------- */
-  function paint(url, name, credit, fromNet) {
+  // Imagen que viene con la canción: la de su descarga o la que trae el MP3.
+  async function ownArt(track) {
+    if (!ownUrls.has(track)) {
+      const art = track.art || (track.blob ? await cover(track.blob).catch(() => null) : null);
+      ownUrls.set(track, art ? { url: URL.createObjectURL(art), credit: track.art ? 'Portada de la descarga' : 'Portada del MP3' } : null);
+    }
+    return ownUrls.get(track);
+  }
+
+  // La foto del artista manda; un cuadro cualquiera de YouTube no reemplaza a la portada propia.
+  async function pictureFor(track) {
+    const saved = await read_(keyOf(read(track.name))), own = await ownArt(track);
+    if (saved?.blob && !(own && saved.credit.startsWith('Imagen'))) {
+      if (!urls.has(saved.source)) urls.set(saved.source, URL.createObjectURL(saved.blob));
+      return { url: urls.get(saved.source), name: saved.name, credit: saved.credit, fromNet: true };
+    }
+    return own;
+  }
+
+  function paint(picture, label, key) {
+    const url = picture?.url, name = picture?.name || label;
     $('#artistName').textContent = name;
-    $('#artistCredit').textContent = credit || '';
+    $('#artistCredit').textContent = picture?.credit || '';
     $('#artistInitial').textContent = [...name][0]?.toUpperCase() || '♪';
-    another.hidden = !fromNet;
+    another.hidden = !picture?.fromNet;
+    box.style.setProperty('--h', hue(key));
     box.classList.toggle('empty', !url);
     for (const img of [back, front]) {
       if (!url) img.removeAttribute('src');
@@ -186,11 +217,6 @@
     }
   }
 
-  function paintEntry(entry) {
-    if (!urls.has(entry.source)) urls.set(entry.source, URL.createObjectURL(entry.blob));
-    paint(urls.get(entry.source), entry.name, entry.credit, true);
-  }
-
   async function show(track) {
     if (track === current) return;
     current = track;
@@ -198,20 +224,36 @@
     // los videos ya traen su propia imagen
     box.hidden = !track || String(track.type).startsWith('video');
     if (box.hidden) return;
-    const song = read(track.name), label = song.names[0] || song.whole;
-    const saved = await read_(keyOf(song));
+    const song = read(track.name), label = song.names[0] || song.whole, key = keyOf(song);
+    const now = await pictureFor(track);
     if (mine !== turn) return;
-    if (saved?.blob) return paintEntry(saved);
-    paint(null, label);
-    const own = track.blob ? await cover(track.blob).catch(() => null) : null;
-    if (mine !== turn) return;
-    if (own) {
-      URL.revokeObjectURL(coverUrl);
-      coverUrl = URL.createObjectURL(own);
-      paint(coverUrl, label, 'Portada del MP3');
+    paint(now, label, key);
+    if (now?.fromNet) return;
+    await lookup(song).catch(() => {});
+    const later = await pictureFor(track);
+    if (mine === turn) paint(later, label, key);
+  }
+
+  // Miniatura de cada canción en la lista.
+  async function fill(thumb, track) {
+    const song = read(track.name), picture = await pictureFor(track);
+    thumb.style.setProperty('--h', hue(keyOf(song)));
+    thumb.style.backgroundImage = picture ? `url("${picture.url}")` : '';
+    thumb.textContent = picture ? '' : [...(song.names[0] || song.whole)][0]?.toUpperCase() || '♪';
+  }
+  function decorate(track, button) {
+    if (String(track.type).startsWith('video')) return;
+    const thumb = document.createElement('span');
+    thumb.className = 'thumb';
+    button.querySelector('svg')?.replaceWith(thumb);
+    rows.set(button, track);
+    fill(thumb, track);
+  }
+  function refreshRows(key) {
+    for (const button of $$('#djList button.name')) {
+      const track = rows.get(button);
+      if (track && keyOf(read(track.name)) === key) fill(button.querySelector('.thumb'), track);
     }
-    const found = await lookup(song).catch(() => undefined);
-    if (mine === turn && found?.blob) paintEntry(found);
   }
 
   front.onerror = () => box.classList.add('empty');
@@ -236,9 +278,10 @@
     const found = await find(song, skip);
     another.disabled = false;
     if (!found) return toast(found === null ? 'No encontré otra foto.' : 'Sin internet no puedo buscar otra.', true);
-    const entry = { ...found, key, skip, when: Date.now() };
-    await keep(entry);
-    if (track === current) paintEntry(entry);
+    await keep({ ...found, key, skip, v: VERSION, when: Date.now() });
+    refreshRows(key);
+    const picture = await pictureFor(track);
+    if (track === current) paint(picture, found.name, key);
   };
 
   window.addEventListener('online', () => {
@@ -248,5 +291,5 @@
     show(track);
   });
 
-  window.ArtistPhoto = { show, read, prepare };
+  window.ArtistPhoto = { show, read, prepare, picture, decorate };
 })();

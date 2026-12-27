@@ -91,8 +91,10 @@ window.DJ = (() => {
     });
   }
 
-  async function add(name, blob, type) {
-    const track = { name: name.replace(/\.[^.]+$/, ''), type, blob };
+  const bare = name => name.replace(/\.[^.]+$/, '');
+
+  async function add(name, blob, type, art) {
+    const track = { name: bare(name), type, blob, ...(art && { art }) };
     try {
       track.id = await inStore('readwrite', s => s.add(track));
     } catch {
@@ -105,8 +107,8 @@ window.DJ = (() => {
   }
 
   // El análisis se guarda con la canción, para hacerlo una sola vez.
-  function save({ id, name, type, blob, info }) {
-    if (Number.isInteger(id) && id < 1e9) inStore('readwrite', s => s.put({ id, name, type, blob, info })).catch(() => {});
+  function save({ id, name, type, blob, info, art }) {
+    if (Number.isInteger(id) && id < 1e9) inStore('readwrite', s => s.put({ id, name, type, blob, info, ...(art && { art }) })).catch(() => {});
   }
 
   const typeOf = file => file.type || (/\.(mp4|webm|mkv|mov)$/i.test(file.name) ? 'video/mp4' : 'audio/mpeg');
@@ -117,13 +119,21 @@ window.DJ = (() => {
     toast(media.length ? `Añadidas: ${media.length}` : 'Elige archivos de audio o video.', !media.length);
   }
 
-  async function addFromUrl(url, name) {
+  // Desde una descarga: con su portada y sin repetir. "auto" es cuando entra sola al terminar de bajar.
+  const adding = new Set();
+  async function addFromUrl(url, name, picture, auto) {
+    const key = bare(name);
+    if (adding.has(key) || engine.tracks.some(t => t.name === key)) { if (!auto) toast('Ya está en el Auto DJ.'); return; }
+    adding.add(key);
     try {
       const res = await fetch(url);
       if (!res.ok) throw new Error();
-      await add(name, await res.blob(), /\.mp4$/i.test(name) ? 'video/mp4' : 'audio/mpeg');
-      toast('Añadida al Auto DJ.');
-    } catch { toast('El archivo ya expiró. Descárgalo otra vez.', true); }
+      const art = picture ? await window.ArtistPhoto?.picture(picture) : null;
+      await add(name, await res.blob(), /\.mp4$/i.test(name) ? 'video/mp4' : 'audio/mpeg', art);
+      toast(auto ? 'También está en Auto DJ: suena sin internet.' : 'Añadida al Auto DJ.');
+    } catch {
+      if (!auto) toast('El archivo ya expiró. Descárgalo otra vez.', true);
+    } finally { adding.delete(key); }
   }
 
   async function remove(track) {
@@ -291,6 +301,7 @@ window.DJ = (() => {
         el('button', { type: 'button', className: 'name', innerHTML: UI.icon(track.type.startsWith('video') ? 'film' : 'music'),
           onclick: () => start(() => engine.choose(track)) }, el('span', { textContent: track.name }), el('em', { title: 'Plato, BPM, clave y duración' })),
         el('button', { type: 'button', className: 'btn ghost', innerHTML: UI.icon('close'), ariaLabel: 'Quitar ' + track.name, onclick: () => remove(track) }))));
+      [...$('#djList').children].forEach((row, i) => window.ArtistPhoto?.decorate(engine.tracks[i], row.firstElementChild));
     }
     $('#djEmpty').hidden = engine.tracks.length > 0;
     paint();
