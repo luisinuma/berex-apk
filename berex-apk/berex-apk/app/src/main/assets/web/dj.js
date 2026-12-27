@@ -267,6 +267,7 @@ window.DJ = (() => {
     }
     $('#djEmpty').hidden = engine.tracks.length > 0;
     paint();
+    window.Mixer?.refresh(); // las listas de los platos usan las mismas canciones
   }
 
   // Mientras se ve la mesa: barra, onda y luces al golpe.

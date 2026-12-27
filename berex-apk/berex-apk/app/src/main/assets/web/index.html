@@ -276,6 +276,14 @@
             </div>
           </div>
         </div>
+        <div id="plateLists" class="card plate-lists">
+          <h3>Música en cada plato</h3>
+          <div class="plate-cols">
+            <section class="a"><h4>Plato A <small id="countA"></small></h4><ol id="queueA"></ol><button type="button" class="btn ghost" data-add="A">Añadir a A</button></section>
+            <section class="b"><h4>Plato B <small id="countB"></small></h4><ol id="queueB"></ol><button type="button" class="btn ghost" data-add="B">Añadir a B</button></section>
+          </div>
+          <p class="muted">Toca una canción para ponerla en su plato. Toca el vinilo y muévelo para hacer scratch.</p>
+        </div>
       <div class="card phone-only" hidden>
           <h3>Spots con efecto de voz</h3>
           <label for="spotFrom">Voz</label>
@@ -549,10 +557,10 @@
 
   <dialog id="picker">
     <h2 id="pickTitle"></h2>
-    <label class="btn accent block filebtn" data-icon="plus"><span>Elegir MP3 o MP4 de mi equipo</span>
-      <input id="pickFile" type="file" accept="audio/*,video/*,.mp3,.m4a,.mp4" hidden></label>
+    <label class="btn accent block filebtn" data-icon="plus"><span>Subir varias canciones (MP3 o MP4)</span>
+      <input id="pickFile" type="file" accept="audio/*,video/*,.mp3,.m4a,.mp4" multiple hidden></label>
     <ul id="pickList" class="list"></ul>
-    <form method="dialog"><button class="btn ghost block">Cancelar</button></form>
+    <form method="dialog"><button class="btn ghost block">Listo</button></form>
   </dialog>
 
   <dialog id="mixModal" aria-labelledby="mixTitle">

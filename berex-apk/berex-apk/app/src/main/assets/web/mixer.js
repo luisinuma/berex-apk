@@ -3,6 +3,7 @@
 window.Mixer = (() => {
   let ctx = null, master, music, recordOut, recorder = null, chunks = [], recordStart = 0, mixUrl = '';
   let pickerDeck = null, frame = 0;
+  let scratchReady = Promise.resolve(), listed = '';
   const COLORS = ['#e9b64a', '#27c4c9'];
   const PEAKS_PER_SEC = 50;
 
@@ -14,8 +15,8 @@ window.Mixer = (() => {
     <div class="jog" role="slider" tabindex="0" aria-label="Plato ${letter}: girar para avanzar o retroceder" aria-valuenow="0">
       <div class="vinyl"><em>BEREX TUBE</em><em>PLATO ${letter}</em></div>
       <video class="clip" playsinline preload="auto"></video>
-      <div class="hub"><button type="button" class="back" aria-label="Retroceder">${UI.icon('prev')}</button><i></i><button type="button" class="fwd" aria-label="Avanzar">${UI.icon('next')}</button></div>
-      <button type="button" class="eject" aria-label="Quitar la canción del plato ${letter}" hidden>${UI.icon('trash')}</button>
+      <div class="hub"><button type="button" class="back" aria-label="Canción anterior del plato ${letter}">${UI.icon('prev')}</button><i></i><button type="button" class="fwd" aria-label="Canción siguiente del plato ${letter}">${UI.icon('next')}</button></div>
+      <button type="button" class="eject" aria-label="Quitar esta canción del plato ${letter}" hidden>${UI.icon('trash')}</button>
     </div>
     <div class="transport"><button type="button" class="cue">CUE</button><button type="button" class="play" aria-label="Reproducir o pausar">${UI.icon('play')}</button><button type="button" class="sync">SYNC</button></div>
     <div class="pads"><button type="button" class="loop" aria-pressed="false">LOOP 4</button><button type="button" class="echo" aria-pressed="false">ECO</button><button type="button" class="voice" aria-pressed="false">SIN VOZ</button></div>
@@ -35,7 +36,8 @@ window.Mixer = (() => {
     const audio = q('.clip');
     // Como un vinilo: al cambiar la velocidad también cambia el tono.
     audio.preservesPitch = false;
-    return { letter, index, root, q, audio, url: '', peaks: null, bpm: 0, cue: 0, loop: null, nodes: null, wave: $('#wave' + letter) };
+    const list = store.get('berex.mix.' + letter, []); // canciones de este plato
+    return { letter, index, root, q, audio, list, url: '', track: null, peaks: null, bpm: 0, cue: 0, loop: null, nodes: null, needle: null, canScratch: false, scratch: null, wave: $('#wave' + letter) };
   });
   const other = d => decks[1 - d.index];
 
@@ -102,6 +104,26 @@ window.Mixer = (() => {
       applySound(d);
     }
     crossfade();
+    // La "aguja" del scratch entra por la misma cadena: EQ, filtro, mezclador y grabación.
+    if (ctx.audioWorklet) scratchReady = ctx.audioWorklet.addModule('scratch.js').then(() => {
+      for (const d of decks) {
+        d.needle = new AudioWorkletNode(ctx, 'berex-scratch', { numberOfInputs: 0, outputChannelCount: [2] });
+        d.needle.connect(d.nodes.low);
+        d.needle.port.onmessage = e => heard(d, e.data);
+      }
+    }).catch(() => { /* sin scratch: el plato igual avanza y retrocede */ });
+  }
+
+  // Copia liviana (mono, 22050) para rayar; las muy largas no, por memoria.
+  function needleCopy(buffer) {
+    if (buffer.duration > 720) return null;
+    const step = buffer.sampleRate / 22050, out = new Float32Array(Math.floor(buffer.length / step));
+    const left = buffer.getChannelData(0), right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
+    for (let i = 0; i < out.length; i++) {
+      const at = Math.floor(i * step), next = Math.min(at + 1, buffer.length - 1);
+      out[i] = (left[at] + right[at] + left[next] + right[next]) / 4;
+    }
+    return out;
   }
 
   function applySound(d) {
@@ -167,42 +189,131 @@ window.Mixer = (() => {
     return { peaks, bpm: 48000 / (long + Math.max(-0.5, Math.min(0.5, shift))) };
   }
 
+  /* ---------- canciones de cada plato ---------- */
+  const songsOf = d => {
+    const known = new Map(window.DJ.tracks().map(t => [t.id, t]));
+    return d.list.map(id => known.get(id)).filter(Boolean);
+  };
+  const saveList = d => store.set('berex.mix.' + d.letter, d.list);
+
+  function label(d) {
+    const songs = songsOf(d), at = songs.indexOf(d.track);
+    const speed = d.bpm ? `${(d.bpm * d.audio.playbackRate).toFixed(1)} BPM` : d.analyzing ? 'analizando…' : '-- BPM';
+    d.q('.bpm').textContent = songs.length > 1 && at >= 0 ? `${speed} · ${at + 1}/${songs.length}` : speed;
+  }
+
+  function addToPlate(d, track) {
+    if (!d.list.includes(track.id)) { d.list.push(track.id); saveList(d); }
+    if (!d.track) load(d, track);
+    else label(d);
+    renderLists();
+  }
+
+  // Quitar de la lista no corta lo que está sonando (salvo que se pida con "force").
+  function removeFromPlate(d, track, force) {
+    const songs = songsOf(d), at = songs.indexOf(track);
+    d.list = d.list.filter(id => id !== track.id);
+    saveList(d);
+    if (d.track === track && (force || (d.audio.paused && !d.scratch))) {
+      const next = songsOf(d)[Math.max(0, Math.min(at, d.list.length - 1))];
+      if (next) load(d, next); else eject(d);
+    } else label(d);
+    renderLists();
+  }
+
+  // ⏮ ⏭: cambia de canción dentro del plato; si estaba sonando, sigue sonando.
+  function step(d, move) {
+    const songs = songsOf(d);
+    if (!songs.length) return openPicker(d);
+    stopScratch(d);
+    if (move < 0 && d.audio.currentTime > 3) return seek(d, 0);
+    const at = songs.indexOf(d.track);
+    const next = songs[at < 0 ? 0 : (at + move + songs.length) % songs.length];
+    if (next === d.track) return seek(d, 0);
+    const playing = !d.audio.paused;
+    load(d, next);
+    if (playing) d.audio.play().catch(() => {});
+  }
+
+  // Al terminar una canción queda lista la siguiente del plato, en pausa.
+  function ended(d) {
+    const songs = songsOf(d), next = songs[songs.indexOf(d.track) + 1];
+    if (next) load(d, next);
+  }
+
+  // Cambió "Mi música": se recuperan los platos vacíos y se repintan las listas.
+  function refresh() {
+    if (!$('#djManual').hidden) for (const d of decks) if (!d.track && songsOf(d).length) load(d, songsOf(d)[0]);
+    renderLists();
+  }
+
+  function renderLists() {
+    const sign = decks.map(d => songsOf(d).map(t => `${t.id}${t === d.track ? '*' : ''}`).join()).join('|');
+    if (sign === listed) return;
+    listed = sign;
+    for (const d of decks) {
+      const songs = songsOf(d);
+      $('#count' + d.letter).textContent = songs.length ? `(${songs.length})` : '';
+      $('#queue' + d.letter).replaceChildren(...(songs.length ? songs.map(track => el('li', { className: track === d.track ? 'on' : '' },
+        el('button', { type: 'button', className: 'song', textContent: track.name, onclick: () => {
+          if (track === d.track) return;
+          const playing = !d.audio.paused;
+          stopScratch(d);
+          load(d, track);
+          if (playing) d.audio.play().catch(() => {});
+        } }),
+        el('button', { type: 'button', className: 'out', innerHTML: UI.icon('close'), ariaLabel: `Quitar ${track.name} del plato ${d.letter}`, onclick: () => removeFromPlate(d, track) })))
+        : [el('li', { className: 'none', textContent: 'Sin canciones' })]));
+    }
+  }
+
   async function load(d, track) {
     setup();
+    stopScratch(d);
+    d.canScratch = false;
+    d.needle?.port.postMessage({ data: null });
     d.audio.pause();
     if (d.url) URL.revokeObjectURL(d.url);
     d.url = URL.createObjectURL(track.blob);
     d.audio.src = d.url;
-    d.cue = 0; d.loop = null; d.peaks = null; d.bpm = 0; d.track = track;
+    d.cue = 0; d.loop = null; d.peaks = null; d.bpm = 0; d.track = track; d.analyzing = true;
+    if (!d.list.includes(track.id)) { d.list.push(track.id); saveList(d); }
     d.q('.rate').value = 0;
     setRate(d);
     d.q('.name').textContent = track.name;
-    d.q('.bpm').textContent = 'analizando…';
     d.q('.loop').setAttribute('aria-pressed', 'false');
     d.q('.jog').classList.remove('has-video');
     d.q('.eject').hidden = false;
+    renderLists();
     try {
       const buffer = await ctx.decodeAudioData(await track.blob.arrayBuffer());
       if (d.track !== track) return;
       Object.assign(d, analyze(buffer));
-      d.q('.bpm').textContent = d.bpm ? `${d.bpm.toFixed(1)} BPM` : '-- BPM';
-    } catch {
-      if (d.track === track) d.q('.bpm').textContent = '-- BPM';
-    }
+      const copy = needleCopy(buffer);
+      await scratchReady;
+      if (d.track !== track) return;
+      if (copy && d.needle) {
+        d.needle.port.postMessage({ data: copy }, [copy.buffer]);
+        d.canScratch = true;
+      }
+    } catch { /* formato que no se puede analizar: suena igual */ }
+    if (d.track === track) { d.analyzing = false; label(d); wake(); }
   }
 
-  // Quita la canción del plato (sigue guardada en Mi música).
+  // Deja el plato vacío (la canción sigue guardada en Mi música).
   function eject(d) {
     if (!d.url) return;
+    stopScratch(d);
+    d.canScratch = false;
+    d.needle?.port.postMessage({ data: null });
     d.audio.pause();
     d.audio.removeAttribute('src');
     d.audio.load();
     URL.revokeObjectURL(d.url);
-    Object.assign(d, { url: '', track: null, peaks: null, bpm: 0, cue: 0, loop: null });
+    Object.assign(d, { url: '', track: null, peaks: null, bpm: 0, cue: 0, loop: null, analyzing: false });
     d.q('.rate').value = 0;
     setRate(d);
     d.q('.name').textContent = `Plato ${d.letter}`;
-    d.q('.bpm').textContent = '-- BPM';
     d.q('.loop').setAttribute('aria-pressed', 'false');
     d.q('.jog').classList.remove('has-video');
     d.q('.eject').hidden = true;
@@ -213,7 +324,7 @@ window.Mixer = (() => {
     const percent = Number(d.q('.rate').value);
     d.audio.defaultPlaybackRate = d.audio.playbackRate = 1 + percent / 100;
     d.q('.tempo output').textContent = `${percent > 0 ? '+' : ''}${percent.toFixed(1)}%`;
-    if (d.bpm) d.q('.bpm').textContent = `${(d.bpm * d.audio.playbackRate).toFixed(1)} BPM`;
+    label(d);
   }
 
   function seek(d, seconds) {
@@ -225,13 +336,14 @@ window.Mixer = (() => {
     if (!d.url) return openPicker(d);
     setup();
     window.DJ.pause();
+    if (d.scratch) return void (d.scratch.playing = !d.scratch.playing);
     if (d.audio.paused) d.audio.play().catch(() => toast('No se pudo reproducir este archivo.', true));
     else d.audio.pause();
   }
 
   // CUE: en pausa marca el punto; sonando, vuelve a él y se detiene.
   function cue(d) {
-    if (!d.url) return;
+    if (!d.url || d.scratch) return;
     if (d.audio.paused) { d.cue = d.audio.currentTime; toast(`CUE ${d.letter} marcado en ${clock(d.cue)}`); }
     else { d.audio.pause(); seek(d, d.cue); }
   }
@@ -272,6 +384,46 @@ window.Mixer = (() => {
     d.nodes.karaoke.gain.value = on ? 1 : 0;
   }
 
+  /* ---------- scratch: tocar el plato frena el vinilo, moverlo lo "raya" y soltarlo lo relanza ---------- */
+  function grab(d) {
+    if (!d.canScratch) return;
+    setup();
+    const before = d.scratch;
+    const playing = before ? before.playing : !d.audio.paused;
+    const at = before ? before.at : d.audio.currentTime;
+    clearTimeout(before?.timer);
+    d.scratch = { playing, at, held: true };
+    d.audio.pause();
+    d.needle.port.postMessage({ start: at, speed: playing && !before ? d.audio.playbackRate : 0 });
+    d.q('.jog').classList.add('scratching');
+    wake();
+  }
+
+  function letGo(d) {
+    if (!d.scratch?.held) return;
+    d.scratch.held = false;
+    d.needle.port.postMessage({ release: d.scratch.playing ? d.audio.playbackRate : 0 });
+    d.scratch.timer = setTimeout(() => stopScratch(d), 1500); // por si el audio se durmió y no avisa
+  }
+
+  // Devuelve la canción al reproductor normal, justo donde quedó la aguja.
+  function stopScratch(d, at = d.scratch?.at) {
+    if (!d.scratch) return;
+    const { playing, timer } = d.scratch;
+    clearTimeout(timer);
+    d.scratch = null;
+    d.needle.port.postMessage({ stop: true });
+    d.q('.jog').classList.remove('scratching');
+    seek(d, at);
+    if (playing) d.audio.play().catch(() => {});
+  }
+
+  function heard(d, message) {
+    if (!d.scratch) return;
+    if (message.at !== undefined) d.scratch.at = message.at;
+    if (message.done !== undefined && !d.scratch.held) stopScratch(d, message.done);
+  }
+
   function bindJog(d) {
     const jog = d.q('.jog');
     let angle = null;
@@ -283,6 +435,7 @@ window.Mixer = (() => {
       if (e.target.closest('button')) return;
       angle = angleOf(e);
       jog.setPointerCapture(e.pointerId);
+      grab(d);
     };
     jog.onpointermove = e => {
       if (angle === null) return;
@@ -291,9 +444,11 @@ window.Mixer = (() => {
       if (delta > Math.PI) delta -= 2 * Math.PI;
       if (delta < -Math.PI) delta += 2 * Math.PI;
       angle = now;
-      seek(d, d.audio.currentTime + delta / (2 * Math.PI) * 1.8); // una vuelta = 1,8 s (33 rpm)
+      const seconds = delta / (2 * Math.PI) * 1.8; // una vuelta = 1,8 s (33 rpm)
+      if (d.scratch) d.needle.port.postMessage({ move: seconds });
+      else seek(d, d.audio.currentTime + seconds);
     };
-    jog.onpointerup = jog.onpointercancel = () => { angle = null; };
+    jog.onpointerup = jog.onpointercancel = () => { angle = null; letGo(d); };
     jog.onkeydown = e => {
       if (e.key === 'ArrowLeft') seek(d, d.audio.currentTime - 1);
       if (e.key === 'ArrowRight') seek(d, d.audio.currentTime + 1);
@@ -304,11 +459,12 @@ window.Mixer = (() => {
   function draw(d) {
     const canvas = d.wave, g = canvas.getContext('2d');
     const { width, height } = canvas;
+    const now = d.scratch ? d.scratch.at : d.audio.currentTime;
     g.clearRect(0, 0, width, height);
     if (d.peaks) {
       g.fillStyle = COLORS[d.index];
       for (let x = 0; x < width; x += 3) {
-        const t = d.audio.currentTime + (x - width / 2) / 60; // 60 px por segundo
+        const t = now + (x - width / 2) / 60; // 60 px por segundo
         const peak = d.peaks[Math.floor(t * PEAKS_PER_SEC)];
         if (peak !== undefined && t >= 0) {
           const h = Math.max(1, peak * height);
@@ -325,12 +481,14 @@ window.Mixer = (() => {
     for (const d of decks) {
       const { audio } = d;
       if (d.loop && audio.currentTime >= d.loop.end) audio.currentTime = d.loop.start;
-      d.q('.vinyl').style.transform = `rotate(${audio.currentTime * 200}deg)`;
-      UI.set(d.q('.play'), audio.paused ? 'play' : 'pause');
-      d.q('.time').textContent = Number.isFinite(audio.duration) ? '-' + clock(Math.max(0, audio.duration - audio.currentTime)) : '--:--';
+      const now = d.scratch ? d.scratch.at : audio.currentTime;
+      const playing = d.scratch ? d.scratch.playing : !audio.paused;
+      d.q('.vinyl').style.transform = `rotate(${now * 200}deg)`;
+      UI.set(d.q('.play'), playing ? 'pause' : 'play');
+      d.q('.time').textContent = Number.isFinite(audio.duration) ? '-' + clock(Math.max(0, audio.duration - now)) : '--:--';
       draw(d);
       let level = 0;
-      if (d.nodes && !audio.paused) {
+      if (d.nodes && (!audio.paused || d.scratch)) {
         d.nodes.meter.getByteTimeDomainData(samples);
         for (const s of samples) level = Math.max(level, Math.abs(s - 128) / 128);
       }
@@ -338,7 +496,7 @@ window.Mixer = (() => {
     }
     if (recorder?.state === 'recording') $('#recTime').textContent = clock((Date.now() - recordStart) / 1000);
     const busy = !$('#djManual').hidden && !$('#view-dj').hidden;
-    frame = busy || recorder?.state === 'recording' || decks.some(d => !d.audio.paused) ? requestAnimationFrame(tick) : 0;
+    frame = busy || recorder?.state === 'recording' || decks.some(d => !d.audio.paused || d.scratch) ? requestAnimationFrame(tick) : 0;
   }
   const wake = () => { if (!frame) frame = requestAnimationFrame(tick); };
 
@@ -406,7 +564,7 @@ window.Mixer = (() => {
   function openPicker(d) {
     setup();
     pickerDeck = d;
-    $('#pickTitle').textContent = `Cargar en el plato ${d.letter}`;
+    $('#pickTitle').textContent = `Canciones del plato ${d.letter}`;
     fillPicker();
     $('#picker').showModal();
   }
@@ -414,8 +572,11 @@ window.Mixer = (() => {
   function fillPicker() {
     $('#pickList').replaceChildren(...window.DJ.tracks().map(track => {
       const video = track.type.startsWith('video');
-      const pick = el('button', { type: 'button', className: 'name', innerHTML: UI.icon(video ? 'film' : 'music'),
-        onclick: () => { $('#picker').close(); load(pickerDeck, track); } }, el('span', { textContent: track.name }));
+      const inside = pickerDeck.list.includes(track.id);
+      // cada toque la pone o la quita del plato; se pueden elegir varias
+      const pick = el('button', { type: 'button', className: 'name', ariaPressed: String(inside), innerHTML: UI.icon(video ? 'film' : 'music'),
+        onclick: () => { if (inside) removeFromPlate(pickerDeck, track); else addToPlate(pickerDeck, track); fillPicker(); } },
+      el('span', { textContent: track.name }), el('em', { textContent: inside ? '✓ en el plato' : 'añadir' }));
       // Dos toques para borrar, así no se pierde nada sin querer.
       const erase = el('button', { type: 'button', className: 'btn ghost', innerHTML: UI.icon('trash'), ariaLabel: 'Eliminar ' + track.name,
         onclick: async () => {
@@ -433,16 +594,16 @@ window.Mixer = (() => {
   $('#pickFile').onchange = async e => {
     const files = [...e.target.files];
     e.target.value = '';
-    $('#picker').close();
-    const before = window.DJ.tracks().length;
+    const d = pickerDeck, had = new Set(window.DJ.tracks().map(t => t.id));
     await window.DJ.addFiles(files);
-    const added = window.DJ.tracks()[before];
-    if (added) load(pickerDeck, added);
+    for (const track of window.DJ.tracks()) if (!had.has(track.id)) addToPlate(d, track);
+    fillPicker();
   };
+  for (const button of $$('#plateLists [data-add]')) button.onclick = () => openPicker(decks[button.dataset.add === 'A' ? 0 : 1]);
 
   for (const d of decks) {
     d.q('.load').onclick = () => openPicker(d);
-    d.q('.eject').onclick = () => eject(d);
+    d.q('.eject').onclick = () => (d.track ? removeFromPlate(d, d.track, true) : eject(d));
     d.audio.onloadedmetadata = () => d.q('.jog').classList.toggle('has-video', d.audio.videoWidth > 0);
     d.q('.play').onclick = () => play(d);
     d.q('.cue').onclick = () => cue(d);
@@ -450,8 +611,9 @@ window.Mixer = (() => {
     d.q('.loop').onclick = () => toggleLoop(d);
     d.q('.echo').onclick = () => toggleEcho(d);
     d.q('.voice').onclick = () => toggleVoice(d);
-    d.q('.back').onclick = () => seek(d, d.audio.currentTime - 2);
-    d.q('.fwd').onclick = () => seek(d, d.audio.currentTime + 2);
+    d.q('.back').onclick = () => step(d, -1);
+    d.q('.fwd').onclick = () => step(d, 1);
+    d.audio.onended = () => ended(d);
     d.q('.rate').oninput = () => setRate(d);
     d.q('.rate').ondblclick = () => { d.q('.rate').value = 0; setRate(d); };
     d.q('.eq').oninput = () => applySound(d);
@@ -467,7 +629,11 @@ window.Mixer = (() => {
     $('#djManual').hidden = !manual;
     $('#tabAuto').classList.toggle('active', !manual);
     $('#tabManual').classList.toggle('active', manual);
-    if (manual) { window.DJ.pause(); wake(); } else pause();
+    if (manual) {
+      window.DJ.pause();
+      refresh(); // se recuperan los platos
+      wake();
+    } else pause();
   }
   $('#tabAuto').onclick = () => show(false);
   $('#tabManual').onclick = () => show(true);
@@ -486,13 +652,22 @@ window.Mixer = (() => {
     if (!document.fullscreenElement && document.body.classList.contains('mixing')) fullscreen();
   });
 
-  function pause() { decks.forEach(d => d.audio.pause()); }
+  function pause() {
+    decks.forEach(d => {
+      if (d.scratch) { d.scratch.playing = false; stopScratch(d); }
+      d.audio.pause();
+    });
+  }
 
   // Entradas de sonido para el locutor y los efectos (quedan en la grabación).
   const audio = () => { setup(); wake(); return { ctx, master, music, record: recordOut }; };
 
   // Si se borra de Mi música una canción que está en un plato, también sale del plato.
-  const forget = track => decks.forEach(d => { if (d.track === track) eject(d); });
+  const forget = track => {
+    decks.forEach(d => removeFromPlate(d, track, true));
+    listed = '';
+    queueMicrotask(renderLists);
+  };
 
-  return { pause, audio, forget };
+  return { pause, audio, forget, refresh };
 })();
