@@ -32,13 +32,13 @@
   $('#checkUpdate').hidden = false;
   $('#checkUpdate').onclick = () => { asked = true; setDrawer(false); app.checkUpdate(); };
   app.checkUpdate();
-  // Con la app abierta se revisa cada minuto (y al volver a ella): la ventana sale junto con la notificación.
+  // Con la app abierta se revisa cada medio minuto, y enseguida al volver a ella: la ventana sale junto con la notificación.
   let last = Date.now();
   const look = () => {
-    if (document.hidden || found || Date.now() - last < 55000) return;
+    if (document.hidden || found || Date.now() - last < 5000) return;
     last = Date.now();
     app.checkUpdate();
   };
-  setInterval(look, 60000);
+  setInterval(look, 30000);
   document.addEventListener('visibilitychange', look);
 })();

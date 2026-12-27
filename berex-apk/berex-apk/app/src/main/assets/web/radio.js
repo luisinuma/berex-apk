@@ -236,17 +236,29 @@
     return { list, used };
   }
 
-  function lima() {
+  // La costa empieza por Lima: las principales, las demás de la capital y después el resto de la costa.
+  function coast() {
     const { list, used } = top();
-    return [...list, ...unique(pool().filter(s => fromLima(s) && !used.has(s.id)))];
+    const main = [...list, ...unique(pool().filter(s => fromLima(s) && !used.has(s.id)))];
+    const have = new Set([...used, ...main.flatMap(s => [s.id, sameName(s.name)])]);
+    const shown = s => have.has(s.id) || have.has(sameName(s.name));
+    return [...main, ...everything().filter(s => s.region === 'costa' && !shown(s))];
   }
   const pool = () => [...stations].sort((a, b) => dead.has(a.id) - dead.has(b.id));
 
+  function inFilter() {
+    if (filter === 'fav') return unique(favorites);
+    if (filter === 'top') return top().list;
+    if (filter === 'costa') return coast();
+    if (filter === 'all') return everything();
+    if (filter !== 'other') return everything().filter(s => s.region === filter);
+    const coastal = new Set(coast().flatMap(s => [s.id, sameName(s.name)])); // lo de Lima ya está en Costa
+    return everything().filter(s => !s.region && !coastal.has(s.id) && !coastal.has(sameName(s.name)));
+  }
+
   function visible() {
     const words = plain($('#radioSearch').value).trim();
-    const pool = filter === 'fav' ? unique(favorites) : filter === 'lima' ? lima() : filter === 'top' ? top().list : everything();
-    return pool.filter(s => (['all', 'fav', 'lima', 'top'].includes(filter) || s.region === (filter === 'other' ? '' : filter))
-      && (!words || plain(`${s.name} ${s.state}`).includes(words)))
+    return inFilter().filter(s => !words || plain(`${s.name} ${s.state}`).includes(words))
       .sort((a, b) => dead.has(a.id) - dead.has(b.id)); // las que no responden, al final
   }
 
