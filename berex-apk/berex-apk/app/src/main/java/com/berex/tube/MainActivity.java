@@ -423,6 +423,10 @@ public class MainActivity extends Activity {
             KeepAliveService.update(playing, title);
         }
 
+        @JavascriptInterface public void mediaInfo(String artist, String art, double position, double duration, double speed) {
+            KeepAliveService.details(artist, art, position, duration, speed);
+        }
+
         @JavascriptInterface public void openStation(String address, String name, boolean findAudio) {
             runOnUiThread(() -> pageRadio.open(address, name, findAudio));
         }

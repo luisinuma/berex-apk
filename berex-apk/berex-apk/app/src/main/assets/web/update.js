@@ -15,6 +15,7 @@
   window.berexUpdate = (latest, installed) => {
     const newer = latest > installed;
     show(newer, `Ya salió la 1.${latest}. Tienes la 1.${installed}.`);
+    $('#checkUpdate span').textContent = `Actualizar app (tienes la 1.${installed})`;
     if (asked && newer) { $('#updateBox').hidden = true; app.downloadUpdate(); } // tocó el botón: se descarga de una vez
     if (asked && !newer) toast(latest ? `Ya tienes la última versión (1.${installed}).` : 'No se pudo comprobar. Revisa tu internet.', !latest);
     asked = false;

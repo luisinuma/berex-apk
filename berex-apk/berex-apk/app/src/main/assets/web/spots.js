@@ -222,21 +222,12 @@
     $('#spotText').hidden = saved.own;
   }
 
-  /** El Auto DJ pregunta en cada canción si toca spot (así el locutor no se le encima). */
-  function due() {
-    if (!saved.every || ++count % saved.every) return false;
-    launch(false);
-    return true;
-  }
-
   $('#spotText').value = saved.text;
   $('#spotStyle').value = saved.style;
   $('#spotJingle').checked = saved.jingle;
-  $('#spotEvery').value = saved.every;
   $('#spotText').oninput = e => { saved.text = e.target.value; keep(); };
   $('#spotStyle').onchange = e => { saved.style = e.target.value; keep(); };
   $('#spotJingle').onchange = e => { saved.jingle = e.target.checked; keep(); };
-  $('#spotEvery').onchange = e => { saved.every = Number(e.target.value); count = 0; keep(); };
   $('#spotFrom').onchange = e => { saved.own = e.target.value === 'own'; keep(); paint(); };
   $('#spotRecord').onclick = record;
   $('#spotPlay').onclick = () => launch(false);
@@ -244,5 +235,5 @@
   $('#spotPad').onclick = () => launch(true);
   inStore('readonly', s => s.get('mine')).then(blob => { own = blob || null; }).catch(() => {});
   paint();
-  window.Spots = { due, build };
+  window.Spots = { build };
 })();

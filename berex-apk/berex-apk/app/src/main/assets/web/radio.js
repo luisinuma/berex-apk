@@ -295,7 +295,8 @@
     current = station;
     store.set('berex.radio.last', station);
     if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: station.name, artist: 'Radio en vivo' });
+      navigator.mediaSession.metadata = new MediaMetadata({ title: station.name, artist: 'Radio en vivo',
+        artwork: station.logo ? [{ src: station.logo }] : [] });
       const actions = { play: connect, pause: () => audio.pause(), previoustrack: () => step(-1), nexttrack: () => step(1) };
       for (const [name, handler] of Object.entries(actions)) navigator.mediaSession.setActionHandler(name, handler);
     }

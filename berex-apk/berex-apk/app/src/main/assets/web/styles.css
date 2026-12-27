@@ -480,3 +480,23 @@ body.has-update #status { display: none; }
 #djAutoOptions select { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
 .track .name em { margin-left: auto; font-style: normal; font-size: .72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .plate.spin .record { animation: none; } }
+
+/* ---------- ventana "Descargando…" ---------- */
+dialog.dlwin { width: min(92vw, 340px); }
+.dl-icon { display: grid; place-items: center; width: 62px; height: 62px; margin: 0 auto 10px; border-radius: 50%; background: var(--raised); color: var(--teal); }
+.dl-icon .ic { width: 30px; height: 30px; }
+.dlwin h2 { margin: 0 0 6px; font-size: 1.15rem; }
+#dlName { margin: 0 0 14px; font-size: .88rem; overflow-wrap: anywhere; }
+.dl-bar { height: 10px; border-radius: 5px; background: var(--raised); overflow: hidden; }
+.dl-bar i { display: block; height: 100%; width: 0; border-radius: 5px; background: linear-gradient(90deg, var(--teal), var(--gold)); transition: width .3s; }
+.dlwin[data-state="wait"] .dl-bar i { width: 35%; animation: dlSlide 1.2s ease-in-out infinite; }
+.dlwin[data-state="wait"] .dl-icon, .dlwin[data-state="busy"] .dl-icon { animation: dlBounce 1s ease-in-out infinite; }
+.dlwin[data-state="done"] .dl-icon { color: var(--green); }
+.dlwin[data-state="error"] .dl-icon { color: var(--red); }
+.dlwin[data-state="error"] .dl-bar { display: none; }
+#dlPercent { display: block; min-height: 1.4em; margin-top: 8px; font-variant-numeric: tabular-nums; }
+#dlInfo { margin: 2px 0 14px; font-size: .78rem; }
+.dl-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@keyframes dlSlide { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }
+@keyframes dlBounce { 50% { transform: translateY(5px); } }
+@media (prefers-reduced-motion: reduce) { .dlwin[data-state] .dl-icon, .dlwin[data-state] .dl-bar i { animation: none; } }

@@ -38,14 +38,19 @@
     timer = setTimeout(() => {
       const on = playingNow();
       const video = document.getElementById('player');
-      const title = on.some(inMixer) ? 'Mesa de mezcla' : session.metadata?.title || 'BEREX TUBE';
+      const mixer = on.some(inMixer);
+      const title = mixer ? 'Mesa de mezcla' : session.metadata?.title || 'BEREX TUBE';
+      // lo último que empezó a sonar manda (en una mezcla, la canción que entra)
+      const main = on[on.length - 1], length = Number.isFinite(main?.duration) && !mixer ? main.duration : 0;
+      const info = mixer ? {} : session.metadata || {};
+      Android.mediaInfo?.(info.artist || '', info.artwork?.[0]?.src || '', length ? main.currentTime : 0, length, main?.playbackRate || 1);
       Android.media?.(on.length > 0, title, on.includes(video) && !video.hidden);
     }, 150);
   };
   const watch = m => {
     if (!(m instanceof HTMLMediaElement) || known.has(m)) return;
     known.add(m);
-    for (const name of ['playing', 'pause', 'ended', 'emptied']) m.addEventListener(name, report);
+    for (const name of ['playing', 'pause', 'ended', 'emptied', 'seeked', 'durationchange']) m.addEventListener(name, report);
   };
   const nativePlay = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function (...args) { watch(this); report(); return nativePlay.apply(this, args); };
@@ -53,6 +58,11 @@
 
   window.berexMedia = command => {
     const on = playingNow();
+    if (command.startsWith('seek:')) { // deslizaron la barra en las notificaciones
+      const main = on[on.length - 1] || resume[resume.length - 1];
+      if (main && Number.isFinite(main.duration)) main.currentTime = Number(command.slice(5));
+      return report();
+    }
     if (command === 'pause') {
       if (on.length) resume = on;
       if (handlers.pause && !on.some(inMixer)) handlers.pause();

@@ -232,80 +232,6 @@
         </div>
         <button id="djMixNow" type="button" class="btn mix-now" data-icon="sliders"><span>Mezclar ya</span></button>
       </div>
-      <div class="card dj">
-        <label class="check"><input id="djAuto2" type="checkbox"> Mezcla automática como DJ</label>
-        <div id="djAutoOptions">
-          <label for="djSpan">Cada canción suena</label>
-          <select id="djSpan">
-            <option value="60">1 minuto</option>
-            <option value="90">1 minuto y medio</option>
-            <option value="120">2 minutos</option>
-            <option value="180">3 minutos</option>
-            <option value="0">Completa</option>
-          </select>
-          <label for="djKind">Tipo de mezcla</label>
-          <select id="djKind">
-            <option value="auto">Variada (las va alternando)</option>
-            <option value="bajos">Cambio de bajos</option>
-            <option value="filtro">Barrido de filtro</option>
-            <option value="eco">Salida con eco</option>
-          </select>
-          <label class="check"><input id="djSmart" type="checkbox"> Elegir la siguiente por su ritmo</label>
-        </div>
-        <label id="djManualMix">Mezcla entre canciones: <output id="djMixText"></output>
-          <input id="djMix" type="range" min="0" max="12" step="1">
-        </label>
-        <label class="check"><input id="djAnnounce" type="checkbox"> Locutor DJ: presenta cada canción</label>
-        <details id="djVoice">
-          <summary>Mis frases del locutor</summary>
-          <p class="muted">Una frase por línea. Donde escribas {cancion} se dice el nombre de la canción. Las líneas sin {cancion} sirven para saludos.</p>
-          <textarea id="djPhrases" rows="6" maxlength="1000" aria-label="Frases del locutor"></textarea>
-          <button id="djTry" type="button" class="btn ghost block">Probar voz</button>
-        </details>
-        <label class="check"><input id="djStation" type="checkbox"> Mi propia radio: dice la hora y saludos</label>
-        <details id="djStationBox">
-          <summary>Ajustes de mi radio</summary>
-          <label for="djStationName">Nombre de tu radio</label>
-          <input id="djStationName" maxlength="40">
-          <label for="djEvery">La hora y un saludo</label>
-          <select id="djEvery">
-            <option value="1">En cada canción</option>
-            <option value="2">Cada 2 canciones</option>
-            <option value="3">Cada 3 canciones</option>
-            <option value="5">Cada 5 canciones</option>
-          </select>
-          <label for="djGreetings">Saludos (uno por línea)</label>
-          <textarea id="djGreetings" rows="4" maxlength="1000"></textarea>
-          <button id="djStationTry" type="button" class="btn ghost block">Escuchar cómo suena</button>
-        </details>
-      </div>
-      <div class="card phone-only" hidden>
-          <h3>Spots con efecto de voz</h3>
-          <label for="spotFrom">Voz</label>
-          <select id="spotFrom">
-            <option value="text">Locutor del celular (escribo la frase)</option>
-            <option value="own">Mi propia voz grabada</option>
-          </select>
-          <textarea id="spotText" rows="3" maxlength="300" aria-label="Frase del spot"></textarea>
-          <button id="spotRecord" type="button" class="btn ghost block">Grabar mi voz</button>
-          <label for="spotStyle">Efecto</label>
-          <select id="spotStyle">
-            <option value="grave">Locutor grave</option>
-            <option value="estadio">Eco de estadio</option>
-            <option value="radio">Radio antigua</option>
-            <option value="robot">Robot</option>
-            <option value="ardilla">Ardilla</option>
-          </select>
-          <label class="check"><input id="spotJingle" type="checkbox"> Sonido de entrada y salida</label>
-          <label for="spotEvery">Lanzarlo solo</label>
-          <select id="spotEvery">
-            <option value="0">Cuando yo lo toque</option>
-            <option value="2">Cada 2 canciones</option>
-            <option value="3">Cada 3 canciones</option>
-            <option value="5">Cada 5 canciones</option>
-          </select>
-          <button id="spotPlay" type="button" class="btn primary block" data-icon="horn"><span>Lanzar spot</span></button>
-        </div>
         <label class="btn accent block filebtn" data-icon="plus"><span>Añadir MP3 o MP4</span>
         <input id="djFiles" type="file" accept="audio/*,video/*,.mp3,.m4a,.mp4" multiple hidden>
       </label>
@@ -342,6 +268,26 @@
               <label class="padfile" data-icon="plus"><span>Mi sonido</span><input id="padFile" type="file" accept="audio/*" hidden></label>
             </div>
           </div>
+        </div>
+      <div class="card phone-only" hidden>
+          <h3>Spots con efecto de voz</h3>
+          <label for="spotFrom">Voz</label>
+          <select id="spotFrom">
+            <option value="text">Locutor del celular (escribo la frase)</option>
+            <option value="own">Mi propia voz grabada</option>
+          </select>
+          <textarea id="spotText" rows="3" maxlength="300" aria-label="Frase del spot"></textarea>
+          <button id="spotRecord" type="button" class="btn ghost block">Grabar mi voz</button>
+          <label for="spotStyle">Efecto</label>
+          <select id="spotStyle">
+            <option value="grave">Locutor grave</option>
+            <option value="estadio">Eco de estadio</option>
+            <option value="radio">Radio antigua</option>
+            <option value="robot">Robot</option>
+            <option value="ardilla">Ardilla</option>
+          </select>
+          <label class="check"><input id="spotJingle" type="checkbox"> Sonido de entrada y salida</label>
+          <button id="spotPlay" type="button" class="btn primary block" data-icon="horn"><span>Lanzar spot</span></button>
         </div>
       </div>
     </section>
@@ -545,6 +491,19 @@
     <p class="muted">Música</p><div id="sheetAudio" class="formats"></div>
     <p class="muted">Video</p><div id="sheetVideo" class="formats"></div>
     <form method="dialog"><button class="btn ghost block">Cancelar</button></form>
+  </dialog>
+
+  <dialog id="dlBox" class="dlwin" aria-labelledby="dlHead">
+    <div class="dl-icon" data-icon="download"></div>
+    <h2 id="dlHead">Descargando…</h2>
+    <p id="dlName"></p>
+    <div class="dl-bar"><i id="dlFill"></i></div>
+    <strong id="dlPercent"></strong>
+    <p id="dlInfo" class="muted" aria-live="polite"></p>
+    <div class="dl-actions">
+      <button id="dlCancel" type="button" class="btn ghost">Cancelar</button>
+      <button id="dlOk" type="button" class="btn primary">Ocultar</button>
+    </div>
   </dialog>
 
   <dialog id="qrModal">

@@ -584,7 +584,48 @@ function addJob(opts) {
   queue.unshift({ ...opts, id: Date.now() + Math.random(), state: 'waiting', stage: 'En espera', percent: 0, source: null, timer: null });
   renderQueue();
   pumpQueue();
+  return queue.find(j => j.state !== 'removed' && j.url === opts.url && j.type === opts.type && j.quality === opts.quality);
 }
+
+/* ---------- ventana "Descargando…" ---------- */
+let shown = null; // la descarga que se ve en la ventana
+
+function showDownload(job) {
+  shown = job;
+  paintDownload(job);
+  if (job.state !== 'removed' && !$('#dlBox').open) $('#dlBox').showModal();
+}
+
+function paintDownload(job) {
+  if (job !== shown) return;
+  const done = job.state === 'done', failed = job.state === 'error';
+  if (done && job.watch) return $('#dlBox').close(); // se abre el reproductor
+  const percent = Math.round(job.percent || 0);
+  $('#dlHead').textContent = done ? '¡Descarga completada!' : failed ? 'No se pudo descargar'
+    : job.watch ? 'Preparando el video…' : 'Descargando…';
+  $('#dlName').textContent = job.title === job.url && job.name ? job.name : job.title;
+  $('#dlBox').dataset.state = done ? 'done' : failed ? 'error' : percent ? 'busy' : 'wait';
+  $('#dlFill').style.width = done ? '100%' : percent ? `${percent}%` : '';
+  $('#dlPercent').textContent = done ? '100%' : failed || !percent ? '' : `${percent}%`;
+  $('#dlInfo').textContent = done ? (window.Android ? 'Guardado en Descargas/BerexTube' : 'Archivo listo en Descargas')
+    : [job.type.toUpperCase() + ' ' + job.quality + (job.type === 'mp3' ? 'k' : job.type === 'mp4' ? 'p' : ''), job.stage, job.extra].filter(Boolean).join(' · ');
+  $('#dlCancel').textContent = done || failed ? 'Cerrar' : 'Cancelar';
+  $('#dlOk').textContent = done ? 'Ver en Descargas' : failed ? 'Reintentar' : 'Ocultar';
+}
+
+$('#dlCancel').onclick = () => {
+  if (shown && shown.state !== 'done' && shown.state !== 'error') removeJob(shown);
+  $('#dlBox').close();
+};
+$('#dlOk').onclick = () => {
+  const job = shown;
+  if (job?.state === 'error') { removeJob(job); return showDownload(addJob({ ...job, row: null })); }
+  $('#dlBox').close();
+  if (job?.state === 'done') {
+    if ($('#playerModal').open) $('#playerModal').close();
+    go('downloads');
+  }
+};
 
 // Lee y valida el recorte; devuelve null si está mal escrito.
 function trimValues() {
@@ -608,8 +649,8 @@ function downloadOne(watch = false) {
     Object.assign(job, { type: 'mp4', quality, watch: true });
     toast('Preparando el video. Se abrirá al terminar.');
   }
-  addJob(job);
   go('downloads');
+  showDownload(addJob(job));
 }
 
 /* ---------- descarga en un toque ---------- */
@@ -618,10 +659,9 @@ function quickDownload(video, type, quality) {
   const fromHome = $('#url').value.trim() === video.url && !$('#view-home').hidden;
   const range = fromHome ? trimValues() : { start: '', end: '' };
   if (!range) return;
-  addJob({ url: video.url, title: video.title, ...range, type, quality,
-    nowm: detect(video.url) === 'tiktok' && $('#nowm').checked });
   if (fromHome) go('downloads');
-  else toast(`Añadido a Descargas: ${type.toUpperCase()} ${quality}${type === 'mp3' ? 'k' : 'p'}`);
+  showDownload(addJob({ url: video.url, title: video.title, ...range, type, quality,
+    nowm: detect(video.url) === 'tiktok' && $('#nowm').checked }));
 }
 
 function openSheet(video) {
@@ -756,6 +796,7 @@ const button = (text, onclick, style = 'ghost', icon = '') => {
 };
 
 function updateRow(job) {
+  paintDownload(job);
   if (!job.row) return;
   FX.update(job.parts, job);
   job.row.querySelector('.info').textContent =
