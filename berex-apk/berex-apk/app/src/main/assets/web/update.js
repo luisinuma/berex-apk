@@ -17,6 +17,10 @@
   $('#updateLater').onclick = () => { $('#updateBox').hidden = true; };
   $('#checkUpdate').hidden = false;
   $('#checkUpdate').onclick = () => { asked = true; setDrawer(false); app.checkUpdate(); };
+  if (app.testNotice) {
+    $('#testNotice').hidden = false;
+    $('#testNotice').onclick = () => { setDrawer(false); app.testNotice(); };
+  }
   app.checkUpdate();
   // al volver a la app también se revisa, como mucho una vez por hora
   let last = Date.now();
