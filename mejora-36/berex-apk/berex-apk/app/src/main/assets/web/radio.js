@@ -1,0 +1,466 @@
+'use strict';
+// Radios del Perú en vivo. La lista sale del directorio público radio-browser.info.
+(() => {
+  const SERVERS = ['de1', 'de2', 'fi1'].map(n => `https://${n}.api.radio-browser.info`);
+  const QUERY = '/json/stations/search?countrycode=PE&hidebroken=true&order=clickcount&reverse=true&limit=3000';
+  const REGIONS = { costa: 'Costa', sierra: 'Sierra', selva: 'Selva' };
+  // Primero las ciudades y después los departamentos, para acertar la región.
+  const PLACES = [
+    ['selva', 'tingo maria|satipo|chanchamayo|la merced|pichanaki|oxapampa|villa rica|quillabamba|jaen|bagua|iquitos|yurimaguas|nauta|requena|pucallpa|aguaytia|tarapoto|moyobamba|juanjui|tocache|puerto maldonado'],
+    ['sierra', 'huaraz|caraz|chota|cutervo|huancayo|tarma|jauja|huanta|abancay|andahuaylas|sicuani|juliaca|ilave'],
+    ['costa', 'chimbote|casma|huarmey|sullana|paita|talara|chiclayo|trujillo|chepen|huacho|huaral|barranca|canete|chincha|pisco|nazca|camana|mollendo|ilo'],
+    ['costa', 'lima|callao|tumbes|piura|lambayeque|la libertad|ica|moquegua|tacna'],
+    ['selva', 'loreto|ucayali|san martin|amazonas|madre de dios'],
+    ['sierra', 'cajamarca|huanuco|pasco|junin|huancavelica|ayacucho|apurimac|cusco|cuzco|puno|arequipa|ancash']
+  ];
+  // Estas palabras también son nombres comunes de radios: solo valen si vienen como ubicación.
+  const AMBIGUOUS = /^(la libertad|san martin|amazonas|la merced|junin|pasco|barranca|villa rica|ilo)$/;
+
+  // Emisoras que no están en el directorio: el audio se busca en su página al tocarlas.
+  const LOCAL = [
+    ['oriente', 'Radio Oriente 99.5', 'Yurimaguas', 'http://app.roriente.org/'],
+    ['rtvtotal', 'RTV Total 98.3', 'Yurimaguas', 'https://zeno.fm/radio/rtv-total-en-vivo/'],
+    ['uranio', 'Uranio Radio 101.3', 'Yurimaguas', 'https://uranioradio.com/'],
+    ['amazonia', 'Radio Amazonía 100.1', 'Yurimaguas', 'https://www.radioamazoniayurimaguas.com/'],
+    ['lagunas', 'Radio Oriente Lagunas', 'Lagunas', 'https://app3.roriente.org/', 'http://app.roriente.org/'], // 5.º dato: de dónde sale el logo
+    ['sanlorenzo', 'Radio Oriente San Lorenzo', 'San Lorenzo', 'https://app2.roriente.org/', 'http://app.roriente.org/'],
+    ['ondat', 'Radio Onda T', 'Loreto', 'https://ondat.multiserviciospc911.com/'],
+    ['caynarachi', 'La Voz del Caynarachi', 'San Martín', 'https://lvc.multiserviciospc911.com/']
+  ];
+  const found = store.get('berex.radio.found', {}); // direcciones de audio ya encontradas
+  const local = LOCAL.map(([key, name, state, page, art]) => ({ id: 'local-' + key, name, state, page, art, url: found['local-' + key] || '', logo: '', region: 'selva' }));
+
+  const plain = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  function regionOf(station) {
+    const location = [station.state, false], text = [`${station.name} ${station.tags}`, true];
+    const cities = PLACES.slice(0, 3), areas = PLACES.slice(3);
+    // Una ciudad (aunque venga en el nombre) es más precisa que el departamento.
+    for (const [groups, [value, loose]] of [[cities, location], [cities, text], [areas, location], [areas, text]]) {
+      const clean = plain(value);
+      for (const [region, words] of groups) {
+        for (const word of words.split('|')) {
+          if (loose && AMBIGUOUS.test(word)) continue;
+          if (new RegExp(`\\b${word}\\b`).test(clean)) return region;
+        }
+      }
+    }
+    return '';
+  }
+
+  const audio = new Audio();
+  audio.preload = 'none';
+  let stations = store.get('berex.radio.list', []);
+  let favorites = store.get('berex.radio.fav', []); // se guardan completas
+  let mine = store.get('berex.radio.mine', []); // las que agrega el usuario
+  let filter = 'all', current = null, loading = false, loaded = false;
+  let watchdog = 0, proxied = false, checking = false;
+  let inPage = false, captured = false; // suena desde la página de la emisora / ya se intentó sacar su audio
+  const app = window.Android?.openStation ? window.Android : null; // solo en el celular
+
+  function openPage(findIt) {
+    clearTimeout(watchdog);
+    audio.removeAttribute('src');
+    audio.load();
+    inPage = true;
+    app.openStation(current.page, current.name, findIt);
+    state('En su página. Toca aquí para verla.');
+    paintBar();
+  }
+
+  function leavePage() {
+    if (inPage) app.closeStation();
+    inPage = false;
+  }
+
+  window.berexStation = url => {
+    inPage = false;
+    if (!current?.page) return;
+    if (!url) return state('Detenida. Toca ▶ para volver a escuchar.');
+    captured = true;
+    found[current.id] = url;
+    store.set('berex.radio.found', found);
+    proxied = false;
+    start(url);
+  };
+
+  let dead = new Set(store.get('berex.radio.dead', [])); // no respondieron la última vez
+  function mark(id, ok) {
+    if (ok === !dead.has(id)) return false;
+    if (ok) dead.delete(id); else dead.add(id);
+    store.set('berex.radio.dead', [...dead]);
+    return true;
+  }
+
+  const isFavorite = station => favorites.some(f => f.id === station.id);
+
+  function clean(list) {
+    const seen = new Set();
+    return list.map(s => ({
+      id: String(s.stationuuid), name: String(s.name || '').trim().slice(0, 60), url: s.url_resolved || s.url,
+      logo: /^https?:\/\//.test(s.favicon) ? s.favicon : '', home: /^https?:\/\//.test(s.homepage) ? s.homepage : '', state: String(s.state || '').trim(), tags: String(s.tags || '')
+    })).filter(s => {
+      const key = plain(s.name) + '|' + s.url;
+      if (!s.name || !/^https?:\/\//.test(s.url) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map(({ tags, ...s }) => ({ ...s, region: regionOf({ ...s, tags }) }));
+  }
+
+  async function load() {
+    if (loading || loaded) return;
+    loading = true;
+    render();
+    for (const server of SERVERS) {
+      try {
+        const reply = await fetch(server + QUERY, { signal: AbortSignal.timeout(10000) });
+        if (!reply.ok) continue;
+        const list = clean(await reply.json());
+        if (!list.length) continue;
+        stations = list;
+        loaded = true;
+        store.set('berex.radio.list', list);
+        break;
+      } catch { /* se prueba con otro servidor */ }
+    }
+    loading = false;
+    render();
+  }
+
+  /* ---------- cada emisora y cada icono, una sola vez ---------- */
+  // "Radio Oxígeno 102.1 FM" y "Oxigeno" son la misma emisora.
+  function sameName(name) {
+    const full = plain(name).replace(/[^a-z0-9]+/g, ' ').trim();
+    const short = plain(name).replace(/\b\d{2,3}[.,]\d{1,2}\b/g, ' ').replace(/[^a-z0-9]+/g, ' ')
+      .replace(/\b(radio|emisora|fm|am|en vivo|online|on line|peru|lima)\b/g, ' ').replace(/\s+/g, ' ').trim().replace(/^la (?=\S{3})/, '');
+    return short.length > 1 ? short : full;
+  }
+  const sameLink = url => String(url || '').toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[/;]+$/, '');
+  // Las redes sociales dan el mismo icono para todas: no sirven como logo.
+  const SHARED = /(^|\.)(facebook|fb|instagram|twitter|x|youtube|youtu|tiktok|whatsapp|wa|google)\.(com|be|me|pe|com\.pe)$/;
+  function ownPage(address) {
+    try { return SHARED.test(new URL(address).hostname) ? '' : address; } catch { return ''; }
+  }
+
+  function unique(list) {
+    const names = new Map(), links = new Map(), icons = new Set(), result = [];
+    for (const one of list) {
+      const name = sameName(one.name), url = sameLink(one.url);
+      const kept = names.get(name) || (url && links.get(url));
+      if (kept) { // repetida: solo se aprovecha lo que a la primera le falte
+        if (!kept.logo && one.logo && !icons.has(sameLink(one.logo))) { kept.logo = one.logo; icons.add(sameLink(one.logo)); }
+        if (!kept.region) kept.region = one.region;
+        if (kept.page && !kept.url && one.url && ['', kept.region].includes(one.region)) kept.alt = one.url;
+        continue;
+      }
+      const station = { ...one };
+      names.set(name, station);
+      if (url) links.set(url, station);
+      result.push(station);
+    }
+    // Un mismo logo (o una misma página de donde sacarlo) solo se usa en la primera.
+    icons.clear();
+    const pages = new Set();
+    for (const station of result) {
+      const icon = sameLink(station.logo), page = ownPage(station.art || station.page || station.home || ''), at = sameLink(page);
+      if (icon && icons.has(icon)) station.logo = '';
+      else if (icon) icons.add(icon);
+      station.picture = at && !pages.has(at) ? page : '';
+      if (at) pages.add(at);
+    }
+    return result;
+  }
+
+  // las que no responden van detrás, para que entre dos repetidas quede la que sí suena
+  const everything = () => unique([...mine, ...local, ...[...stations].sort((a, b) => dead.has(a.id) - dead.has(b.id))]);
+
+  function logo(station) {
+    // sin imagen: ficha de color propia de cada emisora, con sus iniciales y su frecuencia
+    const words = station.name.replace(/^(la\s+)?radio\s+/i, '').replace(/\b\d{2,3}[.,]\d{1,2}\b|\b(fm|am|de|del|la|el)\b/gi, ' ')
+      .split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const initials = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || station.name).slice(0, 2)).toUpperCase();
+    const dial = station.name.match(/\b\d{2,3}[.,]\d{1,2}\b/)?.[0];
+    const box = el('span', { className: 'radio-logo' }, el('b', { textContent: initials }), el('small', { textContent: dial || 'RADIO' }));
+    box.style.setProperty('--hue', [...station.name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 360, 7));
+    // primero la imagen directa; si no abre, la app la busca (también en la página de la emisora)
+    const page = station.picture ?? ownPage(station.art || station.page || station.home || '');
+    const search = station.logo || page ? `/api/logo?u=${encodeURIComponent(station.logo)}&page=${encodeURIComponent(page)}` : '';
+    if (search) box.append(el('img', {
+      src: station.logo || search, alt: '', loading: 'lazy', referrerPolicy: 'no-referrer',
+      onerror: e => { if (e.target.getAttribute('src') === station.logo && station.logo) e.target.src = search; else e.target.remove(); },
+      onload: e => { if (e.target.naturalWidth < 16) e.target.remove(); } // imagen vacía: queda la ficha
+    }));
+    return box;
+  }
+
+  function visible() {
+    const words = plain($('#radioSearch').value).trim();
+    const pool = filter === 'fav' ? unique(favorites) : everything();
+    return pool.filter(s => (filter === 'all' || filter === 'fav' || s.region === (filter === 'other' ? '' : filter))
+      && (!words || plain(`${s.name} ${s.state}`).includes(words)))
+      .sort((a, b) => dead.has(a.id) - dead.has(b.id)); // las que no responden, al final
+  }
+
+  function render() {
+    const list = visible();
+    $('#radioGrid').replaceChildren(...list.map(station => el('li', {},
+      el('button', {
+        type: 'button', className: [station.id === current?.id && 'on', dead.has(station.id) && 'dead'].filter(Boolean).join(' '),
+        onclick: () => play(station)
+      }, logo(station), el('span', { textContent: station.name })),
+      station.own && el('button', {
+        type: 'button', className: 'radio-del', textContent: '×', ariaLabel: 'Quitar ' + station.name, onclick: () => remove(station)
+      }))));
+    const status = loading ? 'Cargando emisoras…'
+      : !stations.length && !list.length && filter !== 'fav' ? 'No se pudo cargar la lista. Revisa tu internet.'
+        : !list.length ? (filter === 'fav' ? 'Aún no tienes favoritas. Toca la estrella mientras escuchas.' : 'No se encontraron emisoras.')
+          : `${list.length} emisoras`;
+    if (!checking) $('#radioStatus').textContent = status;
+    $('#radioCheck').hidden = !list.length;
+    $('#radioRetry').hidden = loading || stations.length > 0;
+  }
+
+  const state = text => { if (current) $('#radioState').textContent = text; };
+
+  function paintBar() {
+    $('#radioBar').hidden = !current;
+    document.body.classList.toggle('has-radio', !!current);
+    if (!current) return;
+    $('#radioName').textContent = current.name;
+    $('#radioArt').replaceChildren(logo(current));
+    UI.set($('#radioPlay'), audio.paused ? 'play' : 'pause', '');
+    $('#radioPlay').setAttribute('aria-label', audio.paused ? 'Reproducir' : 'Pausar');
+    $('#radioFav').setAttribute('aria-pressed', String(isFavorite(current)));
+  }
+
+  async function findAudio(link) {
+    try {
+      return (await (await fetch('/api/findstream?url=' + encodeURIComponent(link))).json()).url;
+    } catch { return ''; }
+  }
+
+  async function connect() {
+    const station = current;
+    // las favoritas se guardan sin dirección fija: vale la última encontrada
+    let url = station.page ? found[station.id] || station.alt : station.url;
+    clearTimeout(watchdog);
+    proxied = false;
+    audio.removeAttribute('src');
+    if (!url && station.page) {
+      audio.load();
+      state('Buscando el audio…');
+      url = await findAudio(station.page);
+      if (current !== station) return;
+      if (!url) return app ? openPage(true) : state('No encontré el audio. Toca aquí para abrir su página.');
+      found[station.id] = url;
+      store.set('berex.radio.found', found);
+    }
+    start(url);
+  }
+
+  function start(url) {
+    state('Conectando…');
+    audio.src = url; // en vivo: siempre desde el momento actual
+    audio.play().catch(() => { /* el error se muestra en la barra */ });
+    clearTimeout(watchdog);
+    watchdog = setTimeout(failed, 12000); // hay señales que se quedan calladas sin dar error
+  }
+
+  function failed() {
+    clearTimeout(watchdog);
+    if (!current || !audio.getAttribute('src')) return;
+    if (!proxied) { // segundo intento: la app abre la señal como un reproductor de radio
+      proxied = true;
+      const url = current.page ? found[current.id] || current.alt : current.url;
+      return start('/api/radio?url=' + encodeURIComponent(url));
+    }
+    audio.removeAttribute('src');
+    audio.load();
+    if (current.alt && !found[current.id]) { current.alt = ''; return connect(); } // queda buscar en su página
+    if (mark(current.id, false)) render();
+    if (!current.page) return state('Esta emisora no está transmitiendo. Prueba otra.');
+    delete found[current.id]; // la próxima vez se vuelve a buscar
+    store.set('berex.radio.found', found);
+    // se busca dentro de su página; si esa dirección tampoco abre, se escucha desde la página
+    if (app) return openPage(!captured);
+    state('No responde. Toca aquí para abrir su página.');
+  }
+
+  function play(station) {
+    window.DJ?.pause();
+    window.Mixer?.pause();
+    if ($('#playerModal').open) $('#playerModal').close();
+    leavePage();
+    captured = false;
+    current = station;
+    store.set('berex.radio.last', station);
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: station.name, artist: 'Radio en vivo',
+        artwork: station.logo ? [{ src: station.logo }] : [] });
+      const actions = { play: connect, pause: () => audio.pause(), previoustrack: () => step(-1), nexttrack: () => step(1) };
+      for (const [name, handler] of Object.entries(actions)) navigator.mediaSession.setActionHandler(name, handler);
+    }
+    connect();
+    paintBar();
+    render();
+  }
+
+  function step(move) {
+    const list = visible();
+    if (!list.length) return;
+    const at = list.findIndex(s => s.id === current?.id);
+    play(list[at < 0 ? 0 : (at + move + list.length) % list.length]);
+  }
+
+  function remove(station) {
+    mine = mine.filter(s => s.id !== station.id);
+    favorites = favorites.filter(s => s.id !== station.id);
+    store.set('berex.radio.mine', mine);
+    store.set('berex.radio.fav', favorites);
+    if (current?.id === station.id) close(); else render();
+  }
+
+  async function add(event) {
+    event.preventDefault();
+    const name = $('#radioNewName').value.trim(), city = $('#radioNewCity').value.trim();
+    let link = $('#radioNewUrl').value.trim();
+    if (!link) return;
+    if (!/^https?:\/\//i.test(link)) link = 'https://' + link;
+    $('#radioSave').disabled = true;
+    $('#radioNewNote').textContent = 'Buscando el audio…';
+    const url = await findAudio(link);
+    $('#radioSave').disabled = false;
+    if (!$('#radioDialog').open) return;
+    if (!url) {
+      $('#radioNewNote').textContent = 'No encontré el audio en ese enlace. Pide a la radio su “enlace de transmisión en vivo”.';
+      return;
+    }
+    const station = { id: 'mia-' + Date.now(), name: name || 'Mi emisora', url, logo: '', state: city, region: $('#radioNewRegion').value, own: true };
+    mine = [station, ...mine];
+    store.set('berex.radio.mine', mine);
+    $('#radioDialog').close();
+    render();
+    play(station);
+  }
+
+  async function check() {
+    if (checking) { checking = false; return; }
+    const list = visible().filter(s => s.page ? found[s.id] : s.url);
+    checking = true;
+    $('#radioCheck span').textContent = 'Detener';
+    let next = 0, done = 0, fine = 0;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (checking && next < list.length) {
+        const station = list[next++];
+        try {
+          const url = station.page ? found[station.id] : station.url;
+          const { ok } = await (await fetch('/api/radiocheck?url=' + encodeURIComponent(url))).json();
+          mark(station.id, ok);
+          if (ok) fine++;
+        } catch { /* sin respuesta de la app: no se marca */ }
+        $('#radioStatus').textContent = `Comprobando ${++done} de ${list.length}…`;
+      }
+    }));
+    checking = false;
+    $('#radioCheck span').textContent = 'Comprobar cuáles funcionan';
+    render();
+    $('#radioStatus').textContent = `${fine} con señal y ${done - fine} sin señal (al final de la lista)`;
+  }
+
+  function close() {
+    clearTimeout(watchdog);
+    leavePage();
+    current = null;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    paintBar();
+    render();
+  }
+
+  // Si empieza otro video o canción, la radio se detiene.
+  const before = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...args) {
+    if (this !== audio && !this.muted && current) { audio.pause(); leavePage(); }
+    return before.apply(this, args);
+  };
+
+  audio.onplaying = () => {
+    clearTimeout(watchdog);
+    state('En vivo');
+    paintBar();
+    if (current && mark(current.id, true)) render();
+  };
+  audio.onwaiting = () => state('Conectando…');
+  audio.onpause = () => {
+    if (!audio.getAttribute('src')) return;
+    clearTimeout(watchdog);
+    state('En pausa');
+    paintBar();
+  };
+  audio.onerror = () => { if (audio.getAttribute('src')) failed(); };
+  $('.radio-info').onclick = () => {
+    if (inPage) app.showStation();
+    else if (current?.page && $('#radioState').textContent.includes('Toca aquí')) location.href = current.page;
+  };
+
+  $('#radioPlay').onclick = () => {
+    if (inPage) app.showStation();
+    else if (audio.paused) play(current); else audio.pause();
+  };
+  $('#radioPrev').onclick = () => step(-1);
+  $('#radioNext').onclick = () => step(1);
+  $('#radioClose').onclick = close;
+  $('#radioFav').onclick = () => {
+    favorites = isFavorite(current) ? favorites.filter(f => f.id !== current.id) : [...favorites, current];
+    store.set('berex.radio.fav', favorites);
+    paintBar();
+    render();
+  };
+  $('#radioSearch').oninput = render;
+  $('#radioRetry').onclick = load;
+  $('#radioCheck').onclick = check;
+  $('#radioAdd').onclick = () => { $('#radioForm').reset(); $('#radioNewNote').textContent = ''; $('#radioSave').disabled = false; $('#radioDialog').showModal(); };
+  $('#radioCancel').onclick = () => $('#radioDialog').close();
+  $('#radioForm').onsubmit = add;
+  for (const chip of $$('#radioChips button')) chip.onclick = () => {
+    filter = chip.dataset.region;
+    $$('#radioChips button').forEach(c => c.setAttribute('aria-pressed', String(c === chip)));
+    render();
+  };
+  for (const button of $$('[data-go="radio"]')) button.addEventListener('click', load);
+
+  // Para el Modo carro: la última escuchada, y adelante/atrás entre las favoritas.
+  const car = {
+    prepare: load,
+    status: () => ({
+      name: current?.name || '',
+      text: current ? $('#radioState').textContent : '',
+      playing: !!current && (inPage || (!audio.paused && !!audio.getAttribute('src')))
+    }),
+    toggle() {
+      if (inPage) { leavePage(); return state('Detenida. Toca ▶ para volver a escuchar.'); }
+      if (current && !audio.paused && audio.getAttribute('src')) return audio.pause();
+      const station = current || store.get('berex.radio.last', null) || favorites[0] || visible()[0];
+      if (station) play(station);
+    },
+    // Busca por nombre (o ciudad) entre favoritas, propias y todas, y la pone.
+    find(query) {
+      const words = plain(query).split(/\s+/).filter(w => w && !/^(radio|emisora|la|el|de|del|en|fm|pon)$/.test(w));
+      if (!words.length) return '';
+      const all = [...favorites, ...everything()];
+      const has = text => words.every(w => plain(text).includes(w));
+      const station = all.find(s => has(s.name)) || all.find(s => has(`${s.name} ${s.state}`));
+      if (station) play(station);
+      return station?.name || '';
+    },
+    step(move) {
+      if (favorites.length < 2) return step(move);
+      const at = favorites.findIndex(s => s.id === current?.id);
+      play(favorites[at < 0 ? 0 : (at + move + favorites.length) % favorites.length]);
+    }
+  };
+
+  car.duck = on => { audio.volume = on ? 0.2 : 1; };
+  window.Radio = { play, close, regionOf, ...car };
+})();
