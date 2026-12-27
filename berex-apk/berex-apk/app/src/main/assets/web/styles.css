@@ -556,4 +556,4 @@ dialog.dlwin { width: min(92vw, 340px); }
 .artist.empty .initial { display: grid; }
 .artist figcaption { position: absolute; inset: auto 0 0 0; display: flex; flex-direction: column; padding: 26px 12px 8px; text-align: left; color: #fff; background: linear-gradient(transparent, #000d); }
 .artist figcaption small { color: #b9c4d4; font-size: .66rem; }
-.artist-pick { position: absolute; top: 8px; right: 8px; padding: 5px 10px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: #fff; background: #000a; cursor: pointer; }
+.artist-pick { position: absolute; top: 8px; right: 8px; border: 0; padding: 5px 10px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: #fff; background: #000a; cursor: pointer; }

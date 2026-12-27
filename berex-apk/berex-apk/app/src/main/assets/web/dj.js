@@ -101,6 +101,7 @@ window.DJ = (() => {
     }
     engine.add(track);
     render();
+    window.ArtistPhoto?.prepare([track]);
   }
 
   // El análisis se guarda con la canción, para hacerlo una sola vez.
@@ -335,6 +336,7 @@ window.DJ = (() => {
     engine.load([...saved, ...engine.tracks.filter(t => !saved.some(s => s.id === t.id))]);
     if (engine.tracks.every(t => t.info?.v === AutoDj.VERSION)) engine.arrange();
     render();
+    window.ArtistPhoto?.prepare(saved);
   }).catch(() => {});
 
   async function addBlob(name, blob, type) {

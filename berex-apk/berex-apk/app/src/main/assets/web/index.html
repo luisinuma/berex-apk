@@ -218,7 +218,7 @@
           <img id="artistImg" alt="Foto del artista">
           <span id="artistInitial" class="initial" aria-hidden="true"></span>
           <figcaption><strong id="artistName"></strong><small id="artistCredit"></small></figcaption>
-          <label class="artist-pick"><span id="artistPickText">Poner foto</span><input id="artistFile" type="file" accept="image/*" hidden></label>
+          <button id="artistOther" class="artist-pick" type="button" hidden>Otra foto</button>
         </figure>
         <div class="plates">
           <div id="plateA" class="plate a">
@@ -260,11 +260,11 @@
         </div>
         <button id="djMixNow" type="button" class="btn mix-now" data-icon="sliders"><span>Mezclar ya</span></button>
       </div>
-        <label class="btn accent block filebtn" data-icon="plus"><span>Añadir MP3 o MP4</span>
+        <label class="btn accent block filebtn" data-icon="plus"><span>Añadir MP3 o MP4 de mi celular</span>
         <input id="djFiles" type="file" accept="audio/*,video/*,.mp3,.m4a,.mp4" multiple hidden>
       </label>
       <ul id="djList" class="list"></ul>
-      <p id="djEmpty" class="empty">Añade canciones o videos de tu equipo.</p>
+      <p id="djEmpty" class="empty">Añade canciones o videos de tu celular. Quedan guardadas aquí y suenan sin internet.</p>
       </div>
       <div id="djManual" hidden>
         <div class="mixer">
