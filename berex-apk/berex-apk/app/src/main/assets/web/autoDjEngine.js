@@ -393,7 +393,7 @@
 
   /* Posición de la consola en el punto k (0 a 1) de la mezcla. No toca el audio: solo calcula.
      El cambio (swap) cae a la mitad, así siempre coincide con el inicio de un compás. */
-  function envelope(kind, k) {
+  function envelope(kind, k, clash = false) {
     const side = () => ({ gain: 1, low: 0, mid: 0, high: 0, hpf: 10, send: 0, dry: 1 });
     const out = side(), enter = side();
     const up = Math.sin(clamp(k, 0, 1) * Math.PI / 2), down = Math.cos(clamp(k, 0, 1) * Math.PI / 2);
@@ -422,9 +422,13 @@
       out.gain = down;
       out.hpf = k < swap ? 10 : 10 * 400 ** ((k - swap) / (1 - swap)); // sube después del cambio de bajos
     } else if (kind === 'eco') {
-      enter.gain = Math.min(1, k * 1.8);
-      enter.low = k < swap ? -26 : 0;
-      enter.mid = -10 * (1 - after);
+      if (clash) enter.gain = clamp((k - swap) / 0.12, 0, 1); // ritmos distintos: no se oyen dos baterías a la vez
+      else {
+        enter.gain = Math.min(1, k * 1.8);
+        enter.low = k < swap ? -26 : 0;
+        enter.mid = -10 * (1 - after);
+      }
+      out.hpf = 10 * 30 ** clamp((k - 0.25) / (swap - 0.25), 0, 1); // el eco sale sin graves
       out.send = k >= 0.25 && k < swap ? 0.8 : 0;
       out.dry = k < swap ? 1 : 0;
     } else if (kind === 'drop' || kind === 'corte') {
@@ -487,8 +491,16 @@
     probe.src = url;
   });
 
+  /** ¿Se puede decodificar entera sin agotar la memoria del celular? */
+  async function fits(blob) {
+    if (blob.size > 90e6) return false;
+    const seconds = await lengthOf(blob);
+    // sin duración legible (grabaciones) o si tarda en contestar, manda el peso
+    return seconds ? seconds <= MAX_SECONDS : blob.size <= 30e6;
+  }
+
   async function analyzeBlob(blob, control = {}) {
-    if (blob.size > 90e6 || await lengthOf(blob) > MAX_SECONDS || control.cancelled) return null; // se mezcla sin análisis
+    if (!await fits(blob) || control.cancelled) return null; // se mezcla sin análisis
     const buffer = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(await blob.arrayBuffer());
     if (control.cancelled) return null;
     const mono = () => {
@@ -611,6 +623,7 @@
 
     /* ----- consola de audio ----- */
     async wake() {
+      this.sleeping = false;
       try {
         if (!this.ctx) {
           const ctx = new AudioContext();
@@ -619,11 +632,18 @@
           // el limitador del navegador sube el volumen al compensar: se baja un poco después
           limiter.connect(new GainNode(ctx, { gain: 0.8 })).connect(this.analyser).connect(ctx.destination);
           this.master = limiter;
-          ctx.onstatechange = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
+          ctx.onstatechange = () => { if (ctx.state !== 'running' && !this.sleeping) ctx.resume().catch(() => {}); };
           this.ctx = ctx;
         }
         if (this.ctx.state !== 'running') await Promise.race([this.ctx.resume(), new Promise(done => setTimeout(done, 300))]);
       } catch { /* sin consola: se mezcla solo con el volumen */ }
+    }
+
+    /** Suelta el audio del celular mientras no suena (por ejemplo, al pasar a Mi mix). */
+    sleep() {
+      if (!this.ctx || this.playing()) return;
+      this.sleeping = true;
+      this.ctx.suspend().catch(() => {});
     }
 
     route(media) {
@@ -841,11 +861,14 @@
 
     /** Segundo en que arranca la siguiente mezcla: tras sonar lo mínimo del modo, al empezar una frase. */
     mixPoint(d = this.deck) {
-      const duration = d?.media.duration;
-      if (!Number.isFinite(duration) || duration < 30) return Infinity;
+      // las grabaciones propias dicen "duración infinita": vale la que midió el análisis
+      const duration = Number.isFinite(d?.media.duration) ? d.media.duration : d?.track.info?.duration;
+      if (!duration || duration < 30) return Infinity;
       const mode = MODES[this.mode], info = d.track.info;
       const length = this.mixSeconds(d, this.pending?.plan || mode);
       const last = Math.max(0, Math.min((info?.end || duration) - length - 0.3, duration - 2)); // lo más tarde posible
+      // una sesión de más de 12 min no se corta a los 2: suena entera y se mezcla al final
+      if (duration > MAX_SECONDS) return last;
       const want = Math.max(d.cue + mode.play, d.from || 0);
       if (!info?.bpm) return Math.min(want, last);
       if (want >= last) { // canción corta: suena hasta el final
@@ -928,6 +951,9 @@
       this.drift = null;
       this.fixing = false;
       this.aligned = 0;
+      const clash = !lock.locked;
+      // estas salidas dejan muda a la que entra hasta el cambio: en ese momento vuelve a su inicio
+      let rewind = this.kind === 'corte' || this.kind === 'freno' || (this.kind === 'eco' && clash);
       this.mixTimer = setInterval(() => {
         const now = performance.now(), passed = (now - last) / 1000;
         last = now;
@@ -935,7 +961,11 @@
         if (!deck || !old || deck.media.paused) return; // en pausa la mezcla espera
         elapsed += passed;
         const k = this.progress = Math.min(1, elapsed / seconds);
-        const mix = envelope(this.kind, k);
+        const mix = envelope(this.kind, k, clash);
+        if (rewind && k >= mix.swap - 0.02) {
+          rewind = false;
+          if (deck.media.currentTime > deck.cue + 0.3) deck.media.currentTime = deck.cue;
+        }
         this.volume(deck, mix.enter.gain);
         this.volume(old, mix.out.gain);
         this.console(deck, mix.enter);
@@ -1100,5 +1130,5 @@
     changed() { this.options.onChange?.(); }
   }
 
-  return { VERSION, REV, MODES, KINDS, Engine, analyzeSamples, analyzeBlob, detectKey, loudness, harmony, lockTempo, meetRate, plan, envelope, cost, steady, beatLength, beatNear, gridNear };
+  return { VERSION, REV, MAX_SECONDS, MODES, KINDS, Engine, fits, analyzeSamples, analyzeBlob, detectKey, loudness, harmony, lockTempo, meetRate, plan, envelope, cost, steady, beatLength, beatNear, gridNear };
 });

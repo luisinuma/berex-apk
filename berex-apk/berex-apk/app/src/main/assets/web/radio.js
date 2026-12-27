@@ -2,7 +2,7 @@
 // Radios del Perú en vivo. La lista sale del directorio público radio-browser.info.
 (() => {
   const SERVERS = ['de1', 'de2', 'fi1'].map(n => `https://${n}.api.radio-browser.info`);
-  const QUERY = '/json/stations/search?countrycode=PE&hidebroken=true&order=clickcount&reverse=true&limit=3000';
+  const QUERY = '/json/stations/search?countrycode=PE&hidebroken=false&order=clickcount&reverse=true&limit=3000';
   const REGIONS = { costa: 'Costa', sierra: 'Sierra', selva: 'Selva' };
   // Primero las ciudades y después los departamentos, para acertar la región.
   const PLACES = [
@@ -54,7 +54,7 @@
   let favorites = store.get('berex.radio.fav', []); // se guardan completas
   let mine = store.get('berex.radio.mine', []); // las que agrega el usuario
   let filter = 'top', current = null, loading = false, loaded = false;
-  let watchdog = 0, proxied = false, checking = false;
+  let watchdog = 0, proxied = false, scanning = false;
   let inPage = false, captured = false; // suena desde la página de la emisora / ya se intentó sacar su audio
   const app = window.Android?.openStation ? window.Android : null; // solo en el celular
 
@@ -85,20 +85,26 @@
   };
 
   let dead = new Set(store.get('berex.radio.dead', [])); // no respondieron la última vez
+  const checked = store.get('berex.radio.checked', {}); // cuándo se probó cada una
   function mark(id, ok) {
+    checked[id] = Date.now();
     if (ok === !dead.has(id)) return false;
     if (ok) dead.delete(id); else dead.add(id);
     store.set('berex.radio.dead', [...dead]);
     return true;
   }
 
+  // Solo se muestran las que suenan. Las que no, se esconden hasta que vuelvan a responder.
+  const shown = s => s.own || s.page || (!dead.has(s.id) && (!s.doubt || !!checked[s.id]));
+  const playable = () => stations.filter(shown);
   const isFavorite = station => favorites.some(f => f.id === station.id);
 
   function clean(list) {
     const seen = new Set();
     return list.map(s => ({
       id: String(s.stationuuid), name: String(s.name || '').trim().slice(0, 60), url: s.url_resolved || s.url,
-      logo: /^https?:\/\//.test(s.favicon) ? s.favicon : '', home: /^https?:\/\//.test(s.homepage) ? s.homepage : '', state: String(s.state || '').trim(), tags: String(s.tags || '')
+      logo: /^https?:\/\//.test(s.favicon) ? s.favicon : '', home: /^https?:\/\//.test(s.homepage) ? s.homepage : '', state: String(s.state || '').trim(), tags: String(s.tags || ''),
+      doubt: s.lastcheckok === 0 // el directorio no la pudo abrir: solo se muestra si aquí sí responde
     })).filter(s => {
       const key = plain(s.name) + '|' + s.url;
       if (!s.name || !/^https?:\/\//.test(s.url) || seen.has(key)) return false;
@@ -108,7 +114,8 @@
   }
 
   async function load() {
-    if (loading || loaded) return;
+    if (loading) return;
+    if (loaded) return scan();
     loading = true;
     render();
     for (const server of SERVERS) {
@@ -125,6 +132,7 @@
     }
     loading = false;
     render();
+    scan();
   }
 
   /* ---------- cada emisora y cada icono, una sola vez ---------- */
@@ -171,8 +179,7 @@
     return result;
   }
 
-  // las que no responden van detrás, para que entre dos repetidas quede la que sí suena
-  const everything = () => unique([...mine, ...local, ...[...stations].sort((a, b) => dead.has(a.id) - dead.has(b.id))]);
+  const everything = () => unique([...mine, ...local, ...playable()]);
 
   function logo(station) {
     // sin imagen: ficha de color propia de cada emisora, con sus iniciales y su frecuencia
@@ -218,8 +225,8 @@
 
   // De cada marca, una sola: primero la que suena y dice ser de Lima, y nunca la de sierra o selva.
   function top() {
-    const pool = [...stations].filter(s => !['sierra', 'selva'].includes(s.region))
-      .sort((a, b) => dead.has(a.id) - dead.has(b.id) || fromLima(b) - fromLima(a));
+    const pool = playable().filter(s => !['sierra', 'selva'].includes(s.region))
+      .sort((a, b) => fromLima(b) - fromLima(a));
     const list = [], used = new Set();
     for (const { name, match, page } of TOP) {
       const same = pool.filter(s => match.test(sameName(s.name)));
@@ -239,12 +246,11 @@
   // La costa empieza por Lima: las principales, las demás de la capital y después el resto de la costa.
   function coast() {
     const { list, used } = top();
-    const main = [...list, ...unique(pool().filter(s => fromLima(s) && !used.has(s.id)))];
+    const main = [...list, ...unique(playable().filter(s => fromLima(s) && !used.has(s.id)))];
     const have = new Set([...used, ...main.flatMap(s => [s.id, sameName(s.name)])]);
-    const shown = s => have.has(s.id) || have.has(sameName(s.name));
-    return [...main, ...everything().filter(s => s.region === 'costa' && !shown(s))];
+    const listed = s => have.has(s.id) || have.has(sameName(s.name));
+    return [...main, ...everything().filter(s => s.region === 'costa' && !listed(s))];
   }
-  const pool = () => [...stations].sort((a, b) => dead.has(a.id) - dead.has(b.id));
 
   function inFilter() {
     if (filter === 'fav') return unique(favorites);
@@ -258,15 +264,17 @@
 
   function visible() {
     const words = plain($('#radioSearch').value).trim();
-    return inFilter().filter(s => !words || plain(`${s.name} ${s.state}`).includes(words))
-      .sort((a, b) => dead.has(a.id) - dead.has(b.id)); // las que no responden, al final
+    return inFilter().filter(s => !words || plain(`${s.name} ${s.state}`).includes(words));
   }
+
+  let drawn = ''; // lo que ya está en pantalla, para no redibujar sin motivo
 
   function render() {
     const list = visible();
+    drawn = list.map(s => s.id).join();
     $('#radioGrid').replaceChildren(...list.map(station => el('li', {},
       el('button', {
-        type: 'button', className: [station.id === current?.id && 'on', dead.has(station.id) && 'dead'].filter(Boolean).join(' '),
+        type: 'button', className: station.id === current?.id ? 'on' : '',
         onclick: () => play(station)
       }, logo(station), el('span', { textContent: station.name })),
       station.own && el('button', {
@@ -275,9 +283,8 @@
     const status = loading ? 'Cargando emisoras…'
       : !stations.length && !list.length && filter !== 'fav' ? 'No se pudo cargar la lista. Revisa tu internet.'
         : !list.length ? (filter === 'fav' ? 'Aún no tienes favoritas. Toca la estrella mientras escuchas.' : 'No se encontraron emisoras.')
-          : `${list.length} emisoras`;
-    if (!checking) $('#radioStatus').textContent = status;
-    $('#radioCheck').hidden = !list.length;
+          : `${list.length} emisoras${scanning ? ' · buscando más señales…' : ''}`;
+    $('#radioStatus').textContent = status;
     $('#radioRetry').hidden = loading || stations.length > 0;
   }
 
@@ -381,28 +388,44 @@
     if (current?.id === station.id) close(); else render();
   }
 
-  async function check() {
-    if (checking) { checking = false; return; }
-    const list = visible().filter(s => s.page ? found[s.id] : s.url);
-    checking = true;
-    $('#radioCheck span').textContent = 'Detener';
-    let next = 0, done = 0, fine = 0;
+  // La app prueba las señales sola: esconde las que no responden y suma las que vuelven.
+  async function scan() {
+    if (scanning) return;
+    const old = Date.now() - 6 * 3600 * 1000;
+    const first = new Set(visible().map(s => s.id));
+    const list = stations.filter(s => s.url && !(checked[s.id] > old)).sort((a, b) => first.has(b.id) - first.has(a.id));
+    if (!list.length) return;
+    scanning = true;
+    render();
+    let next = 0, last = Date.now(), failed = [], offline = false, good = '';
+    const answers = async url => (await (await fetch('/api/radiocheck?url=' + encodeURIComponent(url))).json()).ok;
+    // Antes de dar por caídas a las que fallaron, se comprueba que la última buena siga respondiendo (hay internet).
+    const settle = async () => {
+      const ids = failed;
+      failed = [];
+      if (!ids.length) return;
+      try {
+        if (good && await answers(good)) return ids.forEach(id => mark(id, false));
+      } catch { /* la app no respondió */ }
+      offline = true;
+    };
+    const update = () => { if (visible().map(s => s.id).join() !== drawn) render(); };
     await Promise.all(Array.from({ length: 6 }, async () => {
-      while (checking && next < list.length) {
+      while (!offline && !document.hidden && next < list.length) {
         const station = list[next++];
+        let ok = false;
         try {
-          const url = station.page ? found[station.id] : station.url;
-          const { ok } = await (await fetch('/api/radiocheck?url=' + encodeURIComponent(url))).json();
-          mark(station.id, ok);
-          if (ok) fine++;
-        } catch { /* sin respuesta de la app: no se marca */ }
-        $('#radioStatus').textContent = `Comprobando ${++done} de ${list.length}…`;
+          ok = await answers(station.url);
+        } catch { offline = true; break; }
+        if (ok) { good = station.url; mark(station.id, true); }
+        else if (failed.push(station.id) >= 20) await settle();
+        if (Date.now() - last > 2000) { last = Date.now(); update(); }
       }
     }));
-    checking = false;
-    $('#radioCheck span').textContent = 'Comprobar cuáles funcionan';
+    if (!offline) await settle();
+    store.set('berex.radio.checked', checked);
+    scanning = false;
     render();
-    $('#radioStatus').textContent = `${fine} con señal y ${done - fine} sin señal (al final de la lista)`;
   }
 
   function close() {
@@ -457,7 +480,6 @@
   };
   $('#radioSearch').oninput = render;
   $('#radioRetry').onclick = load;
-  $('#radioCheck').onclick = check;
   for (const chip of $$('#radioChips button')) chip.onclick = () => {
     filter = chip.dataset.region;
     $$('#radioChips button').forEach(c => c.setAttribute('aria-pressed', String(c === chip)));

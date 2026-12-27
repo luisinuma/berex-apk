@@ -132,9 +132,13 @@ window.DJ = (() => {
     try { await inStore('readwrite', s => s.delete(track.id)); } catch { /* solo estaba en memoria */ }
   }
 
+  // Antes de que suene el Auto DJ se callan el reproductor y los platos manuales.
+  const clear = () => { if ($('#playerModal').open) $('#playerModal').close(); window.Mixer?.pause(); };
+  const start = action => { clear(); action(); };
+
   function toggle() {
-    if (!engine.deck && engine.tracks.length) { if ($('#playerModal').open) $('#playerModal').close(); window.Mixer?.pause(); }
     if (engine.playing()) return pause();
+    if (engine.tracks.length) clear();
     engine.toggle();
   }
 
@@ -143,12 +147,12 @@ window.DJ = (() => {
     engine.pause();
   }
 
-  const start = action => { if ($('#playerModal').open) $('#playerModal').close(); window.Mixer?.pause(); action(); };
-
+  const OWNER = 'BEREX Auto DJ';
   function setSession(track) {
     if (!('mediaSession' in navigator)) return;
-    navigator.mediaSession.metadata = new MediaMetadata({ title: track.name, artist: 'BEREX Auto DJ' }); // sin imagen: la notificación usa la portada de la app
-    const actions = { play: toggle, pause, previoustrack: () => engine.step(-1), nexttrack: () => engine.step(1) };
+    navigator.mediaSession.metadata = new MediaMetadata({ title: track.name, artist: OWNER }); // sin imagen: la notificación usa la portada de la app
+    const actions = { play: () => { if (!engine.playing()) toggle(); }, pause,
+      previoustrack: () => start(() => engine.step(-1)), nexttrack: () => start(() => engine.step(1)) };
     for (const [name, handler] of Object.entries(actions)) navigator.mediaSession.setActionHandler(name, handler);
   }
 
@@ -267,11 +271,15 @@ window.DJ = (() => {
     }
     $('#djEmpty').hidden = engine.tracks.length > 0;
     paint();
+    // si antes mandaba la radio o un video, los controles de bloqueo vuelven al Auto DJ
+    if (engine.playing() && navigator.mediaSession?.metadata?.artist !== OWNER) setSession(engine.deck.track);
     window.Mixer?.refresh(); // las listas de los platos usan las mismas canciones
   }
 
   // Mientras se ve la mesa: barra, onda y luces al golpe.
   setInterval(() => {
+    // si la voz no avisó que terminó, el volumen vuelve igual (en el celular puede no haber "regreso" a la app)
+    if (speakUntil && Date.now() > speakUntil) quiet();
     if ($('#view-dj').hidden || $('#djAuto').hidden) return;
     paintLive();
     const deck = engine.deck, info = deck?.track.info;
@@ -283,7 +291,7 @@ window.DJ = (() => {
 
   $('#djFiles').onchange = e => { addFiles([...e.target.files]); e.target.value = ''; };
   $('#djPlay').onclick = toggle;
-  $('#djMixNow').onclick = () => engine.mixNow();
+  $('#djMixNow').onclick = () => (engine.playing() ? engine.mixNow() : toggle());
   $('#djPrev').onclick = () => start(() => engine.step(-1));
   $('#djNext').onclick = () => start(() => engine.step(1));
   $('#djShuffle').onclick = () => { engine.shuffle = !engine.shuffle; store.set('berex.dj.shuffle', engine.shuffle); paint(); };
@@ -312,5 +320,5 @@ window.DJ = (() => {
     toast('Guardado en Mi música.');
   }
 
-  return { pause, addFromUrl, addFiles, addBlob, remove, tracks: () => engine.tracks, speak, timeWords, duck: on => { low = on ? 0.2 : 1; applyVolume(); }, playing: () => engine.playing() };
+  return { pause, addFromUrl, addFiles, addBlob, remove, tracks: () => engine.tracks, speak, timeWords, duck: on => { low = on ? 0.2 : 1; applyVolume(); }, playing: () => engine.playing(), rest: () => engine.sleep() };
 })();

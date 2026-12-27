@@ -4,6 +4,7 @@ window.Mixer = (() => {
   let ctx = null, master, music, recordOut, recorder = null, chunks = [], recordStart = 0, mixUrl = '';
   let pickerDeck = null, frame = 0;
   let scratchReady = Promise.resolve(), listed = '';
+  let decoding = Promise.resolve(), napping = 0; // una decodificación a la vez; reloj para dormir el audio
   const COLORS = ['#e9b64a', '#27c4c9'];
   const PEAKS_PER_SEC = 50;
 
@@ -43,7 +44,8 @@ window.Mixer = (() => {
 
   /* ---------- audio ---------- */
   function setup() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+    clearTimeout(napping);
+    if (ctx) { if (ctx.state !== 'running') ctx.resume().catch(() => {}); return; }
     ctx = new AudioContext();
     master = ctx.createGain();
     recordOut = ctx.createMediaStreamDestination();
@@ -114,14 +116,23 @@ window.Mixer = (() => {
     }).catch(() => { /* sin scratch: el plato igual avanza y retrocede */ });
   }
 
-  // Copia liviana (mono, 22050) para rayar; las muy largas no, por memoria.
+  // Al salir de Mi mix se suelta el audio, salvo que se esté grabando o hablando al micrófono.
+  function nap() {
+    clearTimeout(napping);
+    napping = setTimeout(() => {
+      const busy = recorder?.state === 'recording' || $('#talkBtn').getAttribute('aria-pressed') === 'true'
+        || decks.some(d => !d.audio.paused);
+      if (ctx && !busy && $('#djManual').hidden) ctx.suspend().catch(() => {});
+    }, 4000); // margen para que termine la cola del eco
+  }
+
+  // Copia liviana (mono, 22050, 16 bits: la mitad de memoria) para rayar.
   function needleCopy(buffer) {
-    if (buffer.duration > 720) return null;
-    const step = buffer.sampleRate / 22050, out = new Float32Array(Math.floor(buffer.length / step));
+    const step = buffer.sampleRate / 22050, out = new Int16Array(Math.floor(buffer.length / step));
     const left = buffer.getChannelData(0), right = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : left;
     for (let i = 0; i < out.length; i++) {
       const at = Math.floor(i * step), next = Math.min(at + 1, buffer.length - 1);
-      out[i] = (left[at] + right[at] + left[next] + right[next]) / 4;
+      out[i] = Math.max(-1, Math.min(1, (left[at] + right[at] + left[next] + right[next]) / 4)) * 32767;
     }
     return out;
   }
@@ -186,7 +197,7 @@ window.Mixer = (() => {
     }
     const a = score(long - 1), c = score(long + 1);
     const shift = (a - c) / (2 * (a - 2 * longScore + c) || 1);
-    return { peaks, bpm: 48000 / (long + Math.max(-0.5, Math.min(0.5, shift))) };
+    return { peaks, bpm: 240 * (rate / hop) / (long + Math.max(-0.5, Math.min(0.5, shift))) };
   }
 
   /* ---------- canciones de cada plato ---------- */
@@ -285,19 +296,26 @@ window.Mixer = (() => {
     d.q('.jog').classList.remove('has-video');
     d.q('.eject').hidden = false;
     renderLists();
-    try {
-      const buffer = await ctx.decodeAudioData(await track.blob.arrayBuffer());
-      if (d.track !== track) return;
-      Object.assign(d, analyze(buffer));
-      const copy = needleCopy(buffer);
-      await scratchReady;
-      if (d.track !== track) return;
-      if (copy && d.needle) {
-        d.needle.port.postMessage({ data: copy }, [copy.buffer]);
-        d.canScratch = true;
-      }
-    } catch { /* formato que no se puede analizar: suena igual */ }
+    // En fila: dos canciones decodificándose a la vez pueden cerrar la app en el celular.
+    const job = decoding.then(() => prepare(d, track));
+    decoding = job.catch(() => { /* formato que no se puede analizar: suena igual */ });
+    await decoding;
     if (d.track === track) { d.analyzing = false; label(d); wake(); }
+  }
+
+  // Onda, BPM y copia para el scratch.
+  async function prepare(d, track) {
+    if (d.track !== track) return;
+    if (!await AutoDj.fits(track.blob)) return toast(`"${track.name}" es muy larga: suena, pero sin onda, BPM ni scratch.`);
+    // a 22050 ocupa menos de la mitad que a la frecuencia del parlante
+    const buffer = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(await track.blob.arrayBuffer());
+    if (d.track !== track) return;
+    Object.assign(d, analyze(buffer));
+    const copy = needleCopy(buffer);
+    await scratchReady;
+    if (d.track !== track || !d.needle) return;
+    d.needle.port.postMessage({ data: copy }, [copy.buffer]);
+    d.canScratch = true;
   }
 
   // Deja el plato vacío (la canción sigue guardada en Mi música).
@@ -617,7 +635,7 @@ window.Mixer = (() => {
     d.q('.rate').oninput = () => setRate(d);
     d.q('.rate').ondblclick = () => { d.q('.rate').value = 0; setRate(d); };
     d.q('.eq').oninput = () => applySound(d);
-    d.audio.onplay = wake;
+    d.audio.onplay = () => { setup(); wake(); }; // también al reanudar desde la pantalla de bloqueo
     bindJog(d);
   }
   $('#xfader').oninput = crossfade;
@@ -631,9 +649,11 @@ window.Mixer = (() => {
     $('#tabManual').classList.toggle('active', manual);
     if (manual) {
       window.DJ.pause();
+      window.DJ.rest();
+      setup();
       refresh(); // se recuperan los platos
       wake();
-    } else pause();
+    } else { pause(); nap(); }
   }
   $('#tabAuto').onclick = () => show(false);
   $('#tabManual').onclick = () => show(true);

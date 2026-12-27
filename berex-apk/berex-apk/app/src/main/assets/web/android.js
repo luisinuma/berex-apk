@@ -29,7 +29,7 @@
   } catch { /* el navegador no deja reemplazarlo */ }
   window.MediaMetadata = class { constructor(data) { Object.assign(this, data); } };
 
-  const known = new Set();
+  const known = new Set(), heard = new WeakSet();
   let resume = [], timer = 0;
   const playingNow = () => [...known].filter(m => !m.paused && !m.ended);
   const inMixer = m => !!m.closest?.('#djManual');
@@ -38,8 +38,10 @@
     timer = setTimeout(() => {
       // los platos del DJ ya retirados se olvidan, para no llenar la memoria
       for (const m of known) if (!m.isConnected && !m.getAttribute('src') && !m.srcObject) known.delete(m);
-      resume = resume.filter(m => known.has(m));
       const on = playingNow();
+      // "reproducir" desde el bloqueo debe volver a lo último que sonó, no a algo pausado antes
+      if (on.length) resume = on;
+      else resume = resume.filter(m => known.has(m));
       const video = document.getElementById('player');
       const mixer = on.some(inMixer);
       const title = mixer ? 'Mesa de mezcla' : session.metadata?.title || 'BEREX TUBE';
@@ -53,6 +55,8 @@
   const watch = m => {
     if (!(m instanceof HTMLMediaElement) || known.has(m)) return;
     known.add(m);
+    if (heard.has(m)) return; // ya tiene sus avisos: no se repiten cada vez que vuelve a sonar
+    heard.add(m);
     for (const name of ['playing', 'pause', 'ended', 'emptied', 'seeked', 'durationchange']) m.addEventListener(name, report);
   };
   const nativePlay = HTMLMediaElement.prototype.play;

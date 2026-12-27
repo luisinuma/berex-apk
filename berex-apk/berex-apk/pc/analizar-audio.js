@@ -20,7 +20,7 @@ const TYPES = { '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', 
 /* ---------- trabajador: decodifica y analiza una canción ---------- */
 function decode(file) {
   return new Promise((resolve, reject) => {
-    const ffmpeg = spawn('ffmpeg', ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(RATE), '-t', '900', '-f', 'f32le', '-']);
+    const ffmpeg = spawn('ffmpeg', ['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', String(RATE), '-t', String(AutoDj.MAX_SECONDS + 1), '-f', 'f32le', '-']);
     const parts = [];
     let error = '';
     ffmpeg.stdout.on('data', d => parts.push(d));
@@ -37,7 +37,9 @@ function decode(file) {
 }
 
 if (!isMainThread) {
-  decode(workerData).then(s => parentPort.postMessage({ info: AutoDj.analyzeSamples(s, RATE) }))
+  // igual que en el celular: las de más de 12 min no se analizan
+  decode(workerData).then(s => parentPort.postMessage(s.length > AutoDj.MAX_SECONDS * RATE ? { long: true }
+    : { info: AutoDj.analyzeSamples(s, RATE) }))
     .catch(e => parentPort.postMessage({ error: e.message }));
   return;
 }
@@ -64,8 +66,14 @@ function update() {
     for (const name of songs()) {
       const mark = stamp(name);
       const known = cache[name]?.info;
-      if (cache[name]?.mark === mark && known?.v === AutoDj.VERSION && known.rev === AutoDj.REV) continue;
-      const { info, error } = await analyze(name);
+      if (cache[name]?.mark === mark && (cache[name].long === AutoDj.REV || known?.v === AutoDj.VERSION && known.rev === AutoDj.REV)) continue;
+      const { info, error, long } = await analyze(name);
+      if (long) {
+        cache[name] = { mark, long: AutoDj.REV };
+        fs.writeFileSync(cacheFile, JSON.stringify(cache));
+        console.log(`  ${name}: más de 12 min, se mezcla sin análisis`);
+        continue;
+      }
       if (error) { console.warn(`  ${name}: ${error}`); continue; } // el motor mezclará sin datos
       cache[name] = { mark, info };
       fs.writeFileSync(cacheFile, JSON.stringify(cache));

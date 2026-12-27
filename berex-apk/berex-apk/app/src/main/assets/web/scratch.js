@@ -10,7 +10,11 @@ registerProcessor('berex-scratch', class extends AudioWorkletProcessor {
     this.on = false;
     this.port.onmessage = ({ data: m }) => {
       const step = SOURCE / sampleRate;
-      if ('data' in m) { this.data = m.data; this.on = false; }
+      if ('data' in m) {
+        this.data = m.data;
+        this.scale = m.data instanceof Int16Array ? 1 / 32767 : 1;
+        this.on = false;
+      }
       else if (m.start !== undefined) {
         this.pos = m.start * SOURCE;
         this.speed = m.speed * step;
@@ -41,7 +45,7 @@ registerProcessor('berex-scratch', class extends AudioWorkletProcessor {
       this.pos = Math.max(0, Math.min(last, this.pos + this.speed));
       this.amp += (Math.min(1, Math.abs(this.speed / step) * 3) - this.amp) * 0.01; // quieto = silencio
       const at = Math.floor(this.pos), part = this.pos - at;
-      const value = (this.data[at] * (1 - part) + this.data[at + 1] * part) * this.amp;
+      const value = (this.data[at] * (1 - part) + this.data[at + 1] * part) * this.scale * this.amp;
       for (const channel of out) channel[i] = value;
     }
     if (this.back !== null && Math.abs(this.speed - this.back * step) < 0.04 * step) {
